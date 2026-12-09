@@ -219,7 +219,7 @@ function parseKml(txt,fn){
     i:[d,st.length+" paradas",km.toFixed(1).replace(".",",")+" km grabados",h0&&h1?h0+" a "+h1:""].filter(Boolean).join(" · ")}}
 function fillSel(){
   $("rutaSel").innerHTML='<option value="">Mis clientes (manual)</option>'+KMLS.map(function(r){return'<option value="'+esc(r.id)+'"'+(r.id===sel?" selected":"")+'>'+esc(r.name+" · "+r.d+" · "+r.stops.length+" paradas")+"</option>"}).join("");
-  $("kmlInfo").textContent=act?act.i+". Línea amarilla: ruta por calles. Línea azul punteada: recorrido grabado por GPS.":"Sube un KML para agregarlo a la lista. Al elegirlo se cargan sus paradas en el orden real del recorrido.";
+  $("kmlInfo").textContent=act?act.i+". Línea amarilla: ruta por calles hacia la siguiente parada.":"Sube un KML para agregarlo a la lista. Al elegirlo se cargan sus paradas en el orden real del recorrido.";
   $("kmlDel").style.display=act&&!act.b?"":"none"}
 function pick(id,boot){
   var r=KMLS.filter(function(x){return x.id===id})[0]||null;
@@ -265,6 +265,9 @@ function ensureStreet(){
     fetch(u).then(function(r){return r.json()}).then(function(j){
       var r=j.routes&&j.routes[0];if(!r)throw new Error("sin ruta");
       street={key:k2,at:at,geo:r.geometry.coordinates.map(function(c){return[c[1],c[0]]}),legs:r.legs.map(function(l){return l.distance/1000}),dist:r.distance/1000,dur:r.duration/60};
+      var g=street.geo,t=r.legs[0].distance,c=0,j;
+      for(j=1;j<g.length;j++){c+=hav({lat:g[j-1][0],lng:g[j-1][1]},{lat:g[j][0],lng:g[j][1]})*1000;if(c>=t)break}
+      street.g0=g.slice(0,j+1);
       failKey="";msg("mapMsg","")
     }).catch(function(){
       failKey=k2;failAt=Date.now();street=null;
@@ -286,12 +289,12 @@ function drawStreets(){
     layer=L.layerGroup().addTo(lm)}
   else if(first)lm.invalidateSize();
   layer.clearLayers();
-  var st=okStreet(),pts=(pos?[pos]:[]).concat(route),
-      line=st?st.geo:pts.map(function(p){return[p.lat,p.lng]});
-  if(act&&act.track.length>1)L.polyline(act.track,{color:"#4aa3ff",weight:3,opacity:.9,dashArray:"2 6"}).addTo(layer);
+  var st=okStreet(),pts=(pos?[pos]:[]).concat(route).slice(0,2),
+      line=st&&st.g0?st.g0:pts.map(function(p){return[p.lat,p.lng]});
+  
   L.polyline(line,{color:"#0f2b3d",weight:9,opacity:.4}).addTo(layer);
   L.polyline(line,{color:"#f2b705",weight:5,dashArray:st?null:"8 8"}).addTo(layer);
-  route.forEach(function(c,i){L.marker([c.lat,c.lng],{title:c.n,icon:L.divIcon({className:"",html:'<div class="pin">'+(i+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]})}).bindPopup(esc(c.n)).addTo(layer)});
+  route.slice(0,pos?1:2).forEach(function(c,i){L.marker([c.lat,c.lng],{title:c.n,icon:L.divIcon({className:"",html:'<div class="pin">'+(i+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]})}).bindPopup(esc(c.n)).addTo(layer)});
   if(pos)L.circleMarker([pos.lat,pos.lng],{radius:8,color:"#fff",weight:3,fillColor:"#4aa3ff",fillOpacity:1}).addTo(layer);
   var fk=keyNow()+(st?"s":"");
   if(fitKey!==fk){fitKey=fk;lm.fitBounds(L.latLngBounds(line),{padding:[24,24],maxZoom:16})}}
