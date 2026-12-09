@@ -57,6 +57,16 @@ a.go{background:var(--btn);color:var(--btnt);text-decoration:none;border-radius:
 select{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;min-height:44px}
 select:focus-visible{outline:3px solid var(--amb);outline-offset:2px}
 body.kml #secAdd,body.kml [data-x]{display:none}
+.mbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px;background:var(--card);border-bottom:1px solid var(--line)}
+.mbar[hidden]{display:none}
+.mbar label{display:inline;margin:0;white-space:nowrap}
+.mbar select{width:auto;flex:1;min-width:90px;min-height:36px;padding:4px 8px}
+.mfoot{display:none;gap:8px;align-items:center;padding:8px;background:var(--card);border-top:1px solid var(--line)}
+.mfoot .nm{flex:1;font-size:.9rem}
+.map.full{position:fixed;inset:0;z-index:2000;border-radius:0;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.map.full #lmap{flex:1;height:auto;min-height:0}
+.map.full .mfoot{display:flex}
+body.fs{overflow:hidden}
 .leaflet-container{font:inherit}
 .pin{width:28px;height:28px;border-radius:50%;background:#f2b705;color:#10202b;font:700 13px/24px system-ui,sans-serif;text-align:center;border:2px solid #10202b;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 </style>
@@ -105,7 +115,7 @@ body.kml #secAdd,body.kml [data-x]{display:none}
 
 <section>
   <h2>Ruta sugerida</h2>
-  <div class="map"><div id="lmap" hidden></div><svg id="map" viewBox="0 0 360 240" role="img" aria-label="Mapa esquemático de la ruta"></svg></div>
+  <div class="map" id="mapBox"><div class="mbar" id="mbar" hidden><label for="esc">Radio</label><select id="esc"><option value="200">200 m</option><option value="400">400 m</option><option value="800">800 m</option><option value="1500">1,5 km</option><option value="0">Todo el tramo</option></select><button id="cen" class="alt sm">Centrar</button><button id="fs" class="alt sm">Pantalla completa</button></div><div id="lmap" hidden></div><svg id="map" viewBox="0 0 360 240" role="img" aria-label="Mapa esquemático de la ruta"></svg><div class="mfoot"><div id="mapNext" class="nm"></div><button id="mapDone" class="sm">✓ Marcar visitada</button></div></div>
   <p class="msg" id="mapMsg"></p>
   <div class="stats">
     <div><b id="sN">0</b><span>pendientes</span></div>
@@ -123,7 +133,7 @@ body.kml #secAdd,body.kml [data-x]{display:none}
 (function(){
 var $=function(i){return document.getElementById(i)};
 var KEY="ruta-clientes-v1";
-var clients=[],pos=null,route=[],watchId=null,street=null,tmr=0,failKey="",failAt=0,fitKey="",lm=null,layer=null,KK="ruta-kml-v1",SK="ruta-sel-v1",PK="ruta-prog-v1",KMLS=[],sel="",act=null,manual=[],prog={},SEED=[];
+var clients=[],pos=null,route=[],watchId=null,street=null,tmr=0,failKey="",failAt=0,fitKey="",lm=null,layer=null,KK="ruta-kml-v1",SK="ruta-sel-v1",PK="ruta-prog-v1",KMLS=[],sel="",act=null,manual=[],prog={},SEED=[],scaleM=400,follow=true,PRE={},PRC={},calc="";
 function load(){try{var r=localStorage.getItem(KEY);if(r){var d=JSON.parse(r);if(Array.isArray(d))clients=d}}catch(e){}}
 function save(){try{if(act){prog[act.id]=clients.filter(function(c){return c.done}).map(function(c){return c.id});localStorage.setItem(PK,JSON.stringify(prog))}else localStorage.setItem(KEY,JSON.stringify(clients))}catch(e){}}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
@@ -153,16 +163,17 @@ function render(){
   var legs=[],tot=0,prev=pos||route[0];
   route.forEach(function(c,i){var d=(i===0&&!pos)?0:hav(prev,c);legs.push(d);tot+=d;prev=c});
   var st=okStreet(),road=tot*1.3;
-  if(st){road=st.dist;legs=route.map(function(c,i){var k=pos?i:i-1;return k<0?0:st.legs[k]})}
+  if(st){road=st.dist;legs=st.l||route.map(function(c,i){var k=pos?i:i-1;return k<0?0:st.legs[k]})}
   $("sN").textContent=route.length;$("sKm").textContent=fmt(tot);$("sRoad").textContent=fmt(road);
   $("sRoadL").textContent=st?"por calle · "+Math.max(1,Math.round(st.dur))+" min en auto":"estimado por calle";
   if(!$("clear").dataset.sure)$("clear").textContent=act?"Reiniciar visitas":"Borrar todo";
+  $("mapNext").textContent=route.length?"Siguiente: "+route[0].n+(legs[0]?" · "+fmt(legs[0]):""):"Sin paradas pendientes";
   var g=gUrl(),ga=$("gAll");ga.style.display=g?"":"none";
   if(g){ga.href=g;ga.textContent=route.length>(pos?10:11)?"Ver primeras paradas en Google Maps":"Ver ruta completa en Google Maps"}
   var h="",cum=0;
   if(!seq.length)h='<li class="empty">Aún no hay clientes. Agrega uno o importa una lista.</li>';
   route.forEach(function(c,i){cum+=legs[i];
-    h+='<li class="stop"><span class="n">'+(i+1)+'</span><div><div class="nm">'+esc(c.n)+'</div><div class="meta">'+(c.t?"Hora "+c.t+(c.m>0?" · "+c.m+" min en el sitio":"")+" · ":"")+(i===0&&!pos?'Punto de partida':fmt(legs[i])+' desde el punto anterior')+' · acumulado '+fmt(cum)+'</div></div>'
+    h+='<li class="stop"><span class="n">'+(i+1)+'</span><div><div class="nm">'+esc(c.n)+'</div><div class="meta">'+(c.t?"Hora "+c.t+(c.m>0?" · "+c.m+" min en el sitio":"")+" · ":"")+(i===0&&!legs[0]?'Punto de partida':fmt(legs[i])+' desde el punto anterior')+' · acumulado '+fmt(cum)+'</div></div>'
     +'<div class="acts"><a class="go" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination='+c.lat+','+c.lng+'&travelmode=driving">Navegar</a>'
     +'<input class="chk" type="checkbox" data-d="'+c.id+'" aria-label="Marcar visitado"><button class="alt sm" data-x="'+c.id+'" aria-label="Eliminar">Quitar</button></div></li>'});
   done.forEach(function(c){
@@ -227,11 +238,11 @@ function pick(id,boot){
   if(r){if(!act)manual=clients;act=r;sel=r.id;
     clients=r.stops.map(function(q,i){return{id:"k"+i,n:q[2],lat:q[0],lng:q[1],t:q[3],m:q[4],done:(prog[r.id]||[]).indexOf("k"+i)>-1}})}
   else if(act){act=null;sel="";clients=manual}
-  sv(SK,sel);document.body.classList.toggle("kml",!!act);fillSel();msg("mapMsg","");
+  sv(SK,sel);document.body.classList.toggle("kml",!!act);fillSel();msg("mapMsg","");if(r&&!pdata(r)){calc=r.id;precalc(r).then(function(){calc="";if(act===r)refresh(true)})}
   if(!boot)refresh(true)}
 function initKml(){
   KMLS=SEED.map(function(r){r.b=1;return r}).concat(ld(KK,[]));
-  prog=ld(PK,{});fillSel();
+  prog=ld(PK,{});PRE=ld("ruta-pre-v1",{});var sc=ld("ruta-esc-v1",400);scaleM=[0,200,400,800,1500].indexOf(sc)>-1?sc:400;$("esc").value=String(scaleM);fillSel();
   var id=ld(SK,"");if(id)pick(id,1)}
 function saveRoutes(){return sv(KK,KMLS.filter(function(r){return!r.b}))}
 $("kmlBtn").onclick=function(){$("kmlFile").click()};
@@ -249,11 +260,66 @@ $("kmlFile").onchange=function(ev){
 $("kmlDel").onclick=function(){var b=this;
   if(!b.dataset.s){b.dataset.s=1;b.textContent="Toca otra vez para quitar";setTimeout(function(){delete b.dataset.s;b.textContent="Quitar esta ruta"},4000);return}
   delete b.dataset.s;b.textContent="Quitar esta ruta";
-  var id=sel;KMLS=KMLS.filter(function(r){return r.id!==id});delete prog[id];sv(PK,prog);saveRoutes();pick("")};
+  var id=sel;delete PRE[pkey(act)];sv("ruta-pre-v1",PRE);KMLS=KMLS.filter(function(r){return r.id!==id});delete prog[id];sv(PK,prog);saveRoutes();pick("")};
+function hd(a,b){return hav({lat:a[0],lng:a[1]},{lat:b[0],lng:b[1]})*1000}
+function dec(t){var i=0,la=0,lo=0,o=[],b,sh,v;
+  while(i<t.length){
+    sh=0;v=0;do{b=t.charCodeAt(i++)-63;v|=(b&31)<<sh;sh+=5}while(b>=32);la+=v&1?~(v>>1):v>>1;
+    sh=0;v=0;do{b=t.charCodeAt(i++)-63;v|=(b&31)<<sh;sh+=5}while(b>=32);lo+=v&1?~(v>>1):v>>1;
+    o.push([la/1e5,lo/1e5])}
+  return o}
+function pkey(r){return r.id+"-"+hs(r.stops.map(function(q){return q[0]+","+q[1]}).join(";"))}
+function pdata(r){
+  var k=r&&pkey(r),d=k&&PRE[k],c,cd,ct,i;
+  if(!d)return null;
+  if(!(c=PRC[k])){cd=[0];ct=[0];for(i=0;i<d.d.length;i++){cd.push(cd[i]+d.d[i]);ct.push(ct[i]+d.t[i])}
+    c=PRC[k]={p:dec(d.g),c:d.c,cd:cd,ct:ct}}
+  return c}
+function precalc(r){
+  var n=r.stops.length;
+  if(n<2||n>100)return Promise.resolve(false);
+  msg("mapMsg","Calculando la ruta por calles (solo la primera vez)…");
+  return fetch("https://router.project-osrm.org/route/v1/driving/"+r.stops.map(function(q){return q[1].toFixed(6)+","+q[0].toFixed(6)}).join(";")+"?overview=full&geometries=polyline")
+  .then(function(x){return x.json()}).then(function(j){
+    var o=j.routes&&j.routes[0];if(!o||o.legs.length!==n-1)throw new Error("sin ruta");
+    var p=dec(o.geometry),c=[0],tg=0,cum=0,ix=0;
+    o.legs.forEach(function(l,i){tg+=l.distance;
+      if(i===o.legs.length-1)ix=p.length-1;else while(ix<p.length-1&&cum<tg-1){ix++;cum+=hd(p[ix-1],p[ix])}
+      c.push(ix)});
+    PRE[pkey(r)]={g:o.geometry,c:c,d:o.legs.map(function(l){return+(l.distance/1000).toFixed(3)}),t:o.legs.map(function(l){return+(l.duration/60).toFixed(2)})};
+    sv("ruta-pre-v1",PRE);msg("mapMsg","");return true
+  }).catch(function(){msg("mapMsg","No se pudo precalcular la ruta por calles; se usa el cálculo en vivo.",true);return false})}
+function calcPre(d){
+  var ix=route.map(function(c){return+c.id.slice(1)}),k=ix[0],l=[],dist=0,dur=0,i,a,b,g=k>0?k:1,q=act.stops[k-1];
+  for(i=0;i<ix.length;i++){a=i?ix[i-1]:k-1;b=ix[i];
+    if(a<0||b<=a)l.push(0);else{l.push(d.cd[b]-d.cd[a]);dur+=d.ct[b]-d.ct[a]}}
+  l.forEach(function(x){dist+=x});
+  return{l:l,dist:dist,dur:dur,g0:d.p.slice(d.c[g-1],d.c[g]+1),m:k>0?1:2,o:q?{lat:q[0],lng:q[1]}:null}}
+function fitView(line){
+  if(pos&&scaleM){var dl=scaleM/111320,dg=dl/Math.cos(pos.lat*Math.PI/180);
+    follow=true;lm.fitBounds([[pos.lat-dl,pos.lng-dg],[pos.lat+dl,pos.lng+dg]],{animate:false})}
+  else lm.fitBounds(L.latLngBounds(line),{padding:[24,24],maxZoom:16})}
+function fsOn(on){
+  var b=$("mapBox");b.classList.toggle("full",on);document.body.classList.toggle("fs",on);
+  $("fs").textContent=on?"Salir":"Pantalla completa";
+  if(on&&b.requestFullscreen&&!document.fullscreenElement)b.requestFullscreen().catch(function(){});
+  if(!on&&document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(function(){});
+  setTimeout(function(){if(lm){lm.invalidateSize();fitKey="";drawMap()}},150)}
+$("fs").onclick=function(){fsOn(!$("mapBox").classList.contains("full"))};
+document.addEventListener("fullscreenchange",function(){if(!document.fullscreenElement&&$("mapBox").classList.contains("full"))fsOn(false)});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&$("mapBox").classList.contains("full"))fsOn(false)});
+$("esc").onchange=function(){scaleM=+this.value;sv("ruta-esc-v1",scaleM);fitKey="";drawMap()};
+$("cen").onclick=function(){follow=true;fitKey="";if(!pos&&watchId===null)startGps();drawMap()};
+$("mapDone").onclick=function(){var b=this,c=route[0];if(!c)return;
+  if(!b.dataset.s){b.dataset.s=1;b.textContent="Toca otra vez para confirmar";setTimeout(function(){delete b.dataset.s;b.textContent="✓ Marcar visitada"},3000);return}
+  delete b.dataset.s;b.textContent="✓ Marcar visitada";c.done=true;refresh(true)};
 function keyNow(){return route.map(function(c){return c.id}).join()+(pos?"|p":"|n")}
-function okStreet(){return street&&street.key===keyNow()?street:null}
+function okStreet(){
+  var d=act&&route.length&&pdata(act);
+  if(d)return calcPre(d);
+  return street&&street.key===keyNow()?street:null}
 function ensureStreet(){
-  var k=keyNow(),n=route.length+(pos?1:0);
+  if(act&&(calc===act.id||pdata(act)))return;var k=keyNow(),n=route.length+(pos?1:0);
   if(n<2||n>60){street=null;return}
   if(street&&street.key===k&&!(pos&&street.at&&hav(pos,street.at)>.15))return;
   if(failKey===k&&Date.now()-failAt<30000)return;
@@ -276,9 +342,9 @@ function ensureStreet(){
   },700)}
 function drawStreets(){
   var el=$("lmap"),first=el.hidden;
-  if(first){el.hidden=false;$("map").style.display="none"}
+  if(first){el.hidden=false;$("mbar").hidden=false;$("map").style.display="none"}
   if(!lm){
-    lm=L.map(el).setView([0,0],2);
+    lm=L.map(el,{zoomSnap:.25}).setView([0,0],2);lm.on("dragstart",function(){follow=false});L.control.scale({imperial:false}).addTo(lm);
     var es="https://server.arcgisonline.com/ArcGIS/rest/services/",
       calles=L.tileLayer(es+"World_Street_Map/MapServer/tile/{z}/{y}/{x}",{maxNativeZoom:18,maxZoom:19,attribution:"Mapa &copy; Esri"}),
       sat=L.tileLayer(es+"World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxNativeZoom:18,maxZoom:19,attribution:"Imágenes &copy; Esri"}),
@@ -294,13 +360,14 @@ function drawStreets(){
   
   L.polyline(line,{color:"#0f2b3d",weight:9,opacity:.4}).addTo(layer);
   L.polyline(line,{color:"#f2b705",weight:5,dashArray:st?null:"8 8"}).addTo(layer);
-  route.slice(0,pos?1:2).forEach(function(c,i){L.marker([c.lat,c.lng],{title:c.n,icon:L.divIcon({className:"",html:'<div class="pin">'+(i+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]})}).bindPopup(esc(c.n)).addTo(layer)});
+  route.slice(0,(st&&st.m)||(pos?1:2)).forEach(function(c,i){L.marker([c.lat,c.lng],{title:c.n,icon:L.divIcon({className:"",html:'<div class="pin">'+(i+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]})}).bindPopup(esc(c.n)).addTo(layer)});
   if(pos)L.circleMarker([pos.lat,pos.lng],{radius:8,color:"#fff",weight:3,fillColor:"#4aa3ff",fillOpacity:1}).addTo(layer);
-  var fk=keyNow()+(st?"s":"");
-  if(fitKey!==fk){fitKey=fk;lm.fitBounds(L.latLngBounds(line),{padding:[24,24],maxZoom:16})}}
+  if(st&&st.o)L.circleMarker([st.o.lat,st.o.lng],{radius:6,color:"#fff",weight:2,fillColor:"#0f2b3d",fillOpacity:1}).addTo(layer);
+  var fk=keyNow()+(st&&!(pos&&scaleM)?"s":"");
+  if(fitKey!==fk){fitKey=fk;fitView(line)}else if(pos&&follow&&scaleM)lm.panTo([pos.lat,pos.lng],{animate:false})}
 function drawMap(){
   if(window.L&&(route.length||pos)){ensureStreet();drawStreets();return}
-  $("lmap").hidden=true;$("map").style.display="";
+  $("lmap").hidden=true;$("mbar").hidden=true;$("map").style.display="";
   var W=360,H=240,pad=26,pts=route.slice();
   var all=pos?pts.concat([pos]):pts;
   var s=$("map");
