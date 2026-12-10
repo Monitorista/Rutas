@@ -4,8 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ruta de clientes</title>
-<meta name="claude:search" content="Aplicación web para planear la ruta de visitas a clientes ya programados. Usa el GPS del dispositivo y ordena las paradas con el vecino más cercano y mejora 2-opt. Muestra un mapa de calles con la ruta por calle (o un esquema sin conexión), distancias por tramo y enlace para navegar en Google Maps. Permite subir archivos KML de recorridos GPS y elegir la ruta desde una lista; las paradas se deducen de donde se detuvo el vehículo. Parecida a un planificador de rutas de reparto.">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<meta name="description" content="Planificador móvil de visitas a clientes con GPS, importación KML/CSV, ordenamiento de paradas, mapas y navegación.">
+<meta name="theme-color" content="#102b3b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
 :root{--bg:#eef1ec;--card:#fff;--ink:#10202b;--mut:#5b6b73;--line:#d5dcd6;--btn:#0f2b3d;--btnt:#fff;--amb:#f2b705;--map:#0f2b3d;--ok:#2e7d4f;--bad:#b3261e;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -69,12 +71,46 @@ body.kml #secAdd,body.kml [data-x]{display:none}
 body.fs{overflow:hidden}
 .leaflet-container{font:inherit}
 .pin{width:28px;height:28px;border-radius:50%;background:#f2b705;color:#10202b;font:700 13px/24px system-ui,sans-serif;text-align:center;border:2px solid #10202b;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+
+.statusline{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:.82rem;color:var(--mut)}
+.statusline .dot{flex:0 0 10px}
+.statuspill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:4px 8px}
+.smallnote{font-size:.8rem;color:var(--mut);margin-top:7px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.tools>*{flex:1 1 140px}
+#cloudPanel input{margin-bottom:8px}
+#cloudPanel button,#backupPanel button{min-width:130px}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.btnrow button{flex:1 1 140px}
+.alert{border-left:4px solid var(--amb);padding:9px 11px;background:rgba(242,183,5,.10);border-radius:6px;font-size:.86rem;margin-top:9px}
+.alert.bad{border-left-color:var(--bad)}
+@media(max-width:430px){
+ main{padding:12px 10px 34px}
+ section{padding:12px;margin-top:11px}
+ li.stop{grid-template-columns:32px minmax(0,1fr);gap:8px}
+ li.stop .acts{grid-column:2;justify-content:flex-start}
+ .stats{gap:12px}
+ .stats>div{min-width:72px}
+ .row>button,.row>a.go{flex:1 1 130px;justify-content:center}
+ #lmap{height:48vh;min-height:260px;max-height:430px}
+ .map.full #lmap{height:auto;max-height:none}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
 </style>
 </head>
 <body>
 <main>
 <h1>Ruta de clientes</h1>
 <p class="sub">Ordena tus visitas desde donde estás ahora.</p>
+<section aria-label="Estado de la aplicación" style="padding:10px 12px">
+  <div class="statusline">
+    <span class="statuspill"><span id="netDot" class="dot"></span><span id="netTxt">Comprobando conexión…</span></span>
+    <span class="statuspill"><span id="storageTxt">Almacenamiento local: comprobando…</span></span>
+    <span class="statuspill"><span id="mapLibTxt">Mapa: comprobando…</span></span>
+  </div>
+  <p class="smallnote" id="connectionHelp">Este indicador informa el estado después de abrir la página. Si Chrome muestra ERR_CONNECTION_ABORTED antes de cargarla, el problema sucede antes de ejecutar este archivo.</p>
+</section>
 
 <section>
   <div class="gps">
@@ -123,19 +159,54 @@ body.fs{overflow:hidden}
     <div><b id="sRoad">0 km</b><span id="sRoadL">estimado por calle</span></div>
   </div>
   <div class="row"><button id="recalc">Recalcular desde mi posición</button><button id="clear" class="alt">Borrar todo</button><a id="gAll" class="go" style="display:none;min-height:44px" target="_blank" rel="noopener"></a></div>
+  <section id="backupPanel" style="margin-top:12px;padding:12px">
+    <h2>Respaldo y recuperación</h2>
+    <p class="smallnote">Exporta tus clientes, rutas KML importadas, visitas completadas y configuración para trasladarlos o recuperarlos en otro navegador.</p>
+    <div class="btnrow"><button id="backupExport" class="alt">Descargar respaldo</button><button id="backupImport" class="alt">Restaurar respaldo</button><input id="backupFile" type="file" accept="application/json,.json" hidden></div>
+    <p class="msg" id="backupMsg" aria-live="polite"></p>
+  </section>
   <ol id="list"></ol>
 </section>
-<p class="msg">El orden usa distancia en línea recta (vecino más cercano más mejora 2-opt). Con conexión, el mapa es de Esri y el trazo y la distancia por calle vienen de OpenStreetMap y OSRM (servicios gratuitos, para auto); sin conexión se estima como 1,3 veces la línea recta. Con una ruta KML se respeta el orden en que se visitaron las paradas. Tus clientes y rutas se guardan solo en este navegador.</p>
+
+<section id="cloudPanel">
+  <h2>Sincronización entre dispositivos (opcional)</h2>
+  <p class="smallnote">Conecta un proyecto Supabase para respaldar y recuperar los datos con la misma cuenta desde distintos teléfonos o computadoras. Cada cuenta conserva su propio espacio privado.</p>
+  <details style="margin-top:10px">
+    <summary>Configurar conexión de Supabase</summary>
+    <label for="sbUrl" style="margin-top:8px">URL del proyecto</label>
+    <input id="sbUrl" type="url" inputmode="url" placeholder="https://tu-proyecto.supabase.co" autocomplete="url">
+    <label for="sbKey">Clave pública (publishable o anon; nunca service_role)</label>
+    <input id="sbKey" type="text" autocomplete="off" placeholder="sb_publishable_... o clave anon">
+    <div class="btnrow"><button id="sbSaveConfig" class="alt">Guardar configuración</button></div>
+    <p class="smallnote">Antes de iniciar sesión, ejecuta el archivo supabase_setup.sql que acompaña esta entrega en el SQL Editor de Supabase. No pegues aquí la clave service_role ni la contraseña de la base de datos.</p>
+  </details>
+  <div style="margin-top:12px">
+    <label for="sbEmail">Correo de usuario</label><input id="sbEmail" type="email" autocomplete="username" placeholder="usuario@empresa.com">
+    <label for="sbPass">Contraseña</label><input id="sbPass" type="password" autocomplete="current-password" placeholder="Contraseña de Supabase">
+    <div class="btnrow"><button id="sbSignIn">Iniciar sesión</button><button id="sbSignUp" class="alt">Crear cuenta</button><button id="sbSignOut" class="alt" hidden>Cerrar sesión</button></div>
+    <p class="msg" id="cloudMsg" aria-live="polite">Sin conexión a una cuenta en la nube.</p>
+    <div class="btnrow"><button id="cloudPull" class="alt" disabled>Descargar desde nube</button><button id="cloudPush" class="alt" disabled>Guardar en nube</button></div>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--ink)"><input id="autoSync" type="checkbox" style="width:20px;min-height:20px"> Guardar automáticamente los cambios en la nube después de sincronizar por primera vez.</label>
+  </div>
+  <p class="smallnote">La sincronización de esta versión es entre dispositivos que inicien sesión con el mismo correo. No comparte automáticamente datos entre cuentas distintas; para eso se requiere definir permisos de equipo.</p>
+</section>
+
+<p class="msg">El orden usa distancia en línea recta (vecino más cercano más mejora 2-opt). El mapa intenta cargar Leaflet desde varios CDN; las capas de calles usan Esri y OpenStreetMap, y OSRM calcula rutas por calle cuando está disponible. Si los servicios externos fallan, se utiliza el esquema local y una estimación de 1,3 veces la distancia en línea recta. Con una ruta KML se respeta el orden de las paradas. Los datos locales pueden exportarse; la sincronización Supabase es opcional y requiere configuración.</p>
 </main>
-<script type="application/json" id="kmlseed">[{"id":"rbvkdio","name":"H18 - CAMPIÑA","d":"2026-12-07","km":55.7,"stops":[[24.823002,-107.408577,"Avenida República de Uruguay, Humaya","06:51",0],[24.817118,-107.414923,"Pemex, Internacional México 15, Centro Corporativo Ley","07:03",5],[24.815907,-107.367817,"Avenida de los Eucaliptos, La Campiña","07:27",8],[24.815652,-107.36559,"Boulevard Doctor Mora, La Campiña","07:37",8],[24.815758,-107.363718,"Boulevard Doctor Mora, La Campiña","07:45",6],[24.809422,-107.358,"Calle de las Bugambilias, La Campiña","07:55",8],[24.81396,-107.36508,"Calle del Aguacate, La Campiña","08:07",7],[24.811415,-107.358398,"Calle Paseo Basolo, Viñedos","08:28",6],[24.812135,-107.358102,"Calle Paseo Basolo, Viñedos","08:36",5],[24.811842,-107.359137,"Viñedos","08:46",5],[24.816077,-107.36343,"Avenida de los Sabinos, La Campiña","09:04",5],[24.816313,-107.361317,"Uno","09:14",5],[24.81711,-107.361783,"Calle Tres","09:22",3],[24.81527,-107.361912,"Calle de los Mangos, La Campiña","09:31",7],[24.813967,-107.365955,"Calle del Aguacate, La Campiña","09:44",14],[24.814683,-107.362433,"Calle de los Limones, La Campiña","10:02",5],[24.814785,-107.360903,"Cerrada de las Amapas, Amapas","10:17",6],[24.814097,-107.361547,"Calle del Aguacate, La Campiña","10:29",3],[24.814085,-107.36426,"Calle del Aguacate, La Campiña","10:37",6],[24.81399,-107.365095,"Calle del Aguacate, La Campiña","10:44",10],[24.814,-107.366165,"Calle del Aguacate, La Campiña","10:55",8],[24.813328,-107.365295,"Calle de la Toronja, La Campiña","11:05",26],[24.81344,-107.364491,"Calle de la Toronja, La Campiña","11:32",4],[24.813117,-107.366143,"Avenida de los Eucaliptos, La Campiña","11:38",5],[24.813532,-107.36195,"Calle de la Toronja, La Campiña","11:46",9],[24.812757,-107.365067,"Calle de la Mandarina, La Campiña","12:13",14],[24.81231,-107.362438,"Calle de las Lichis, La Campiña","12:28",7],[24.812367,-107.36069,"Calle de las Lichis, La Campiña","12:36",8],[24.810317,-107.365147,"Calle de los Cedros, La Campiña","12:49",6],[24.809325,-107.359552,"Calle de las Bugambilias, La Campiña","13:14",7],[24.809387,-107.357815,"Calle de las Bugambilias, La Campiña","13:22",6],[24.81006,-107.359917,"Calle Los Guayabos, La Campiña","13:30",7],[24.810627,-107.357293,"Paseo Merlot, Viñedos","13:41",4],[24.81729,-107.362605,"Calle Cinco","13:56",5],[24.815277,-107.368732,"Boulevard Doctor Mora, Las Quintas","14:07",12],[24.774028,-107.367287,"Avenida San Diego, Providencia","14:34",6],[24.772987,-107.37344,"Calle Presidente Adolfo de la Huerta, Lázaro Cárdenas","14:57",3],[24.768508,-107.377922,"Calle Presidente Anastasio Bustamante, Lázaro Cárdenas","15:11",10],[24.7606,-107.368257,"Calle Mina de Tayoltita, Miguel de la Madrid","15:50",6],[24.771633,-107.376722,"Calle Presidente Roque González de la Garza, Lázaro Cárdenas","16:05",6],[24.772495,-107.373208,"Calle Presidente Roque González de la Garza, Lázaro Cárdenas","16:14",4],[24.832437,-107.390093,"Calle Profesor Conrado Espinoza, Ignacio Ayende","16:44",93],[24.823123,-107.408513,"Avenida República de Uruguay, Humaya","18:26",3]],"track":[[24.823,-107.40858],[24.8232,-107.40834],[24.8228,-107.40787],[24.82284,-107.40816],[24.82297,-107.4081],[24.82254,-107.40854],[24.82303,-107.40855],[24.8228,-107.40866],[24.82291,-107.40829],[24.82311,-107.40854],[24.82271,-107.40878],[24.82285,-107.40964],[24.82224,-107.41004],[24.82224,-107.41004],[24.81817,-107.41231],[24.81575,-107.41447],[24.81579,-107.41487],[24.8163,-107.41539],[24.81679,-107.41487],[24.81712,-107.41492],[24.81712,-107.41492],[24.81684,-107.41491],[24.81632,-107.4155],[24.81753,-107.41682],[24.81911,-107.41469],[24.81913,-107.41436],[24.81783,-107.41258],[24.82152,-107.4103],[24.82133,-107.40846],[24.82163,-107.40609],[24.82136,-107.40174],[24.82123,-107.4012],[24.82057,-107.40086],[24.81706,-107.40217],[24.8145,-107.39848],[24.81394,-107.3964],[24.81387,-107.39476],[24.8147,-107.38822],[24.81748,-107.38367],[24.82463,-107.37711],[24.82626,-107.37479],[24.82465,-107.37289],[24.82246,-107.36888],[24.8218,-107.36833],[24.8209,-107.3682],[24.81733,-107.36909],[24.81639,-107.36887],[24.81738,-107.3689],[24.81742,-107.3686],[24.81591,-107.36782],[24.81582,-107.36777],[24.81563,-107.36763],[24.81565,-107.36559],[24.81565,-107.36559],[24.81576,-107.36372],[24.81576,-107.36372],[24.81576,-107.36363],[24.81037,-107.36268],[24.81039,-107.36218],[24.8093,-107.36009],[24.80942,-107.358],[24.80942,-107.358],[24.80939,-107.3572],[24.80958,-107.35693],[24.81008,-107.35741],[24.81125,-107.3595],[24.81115,-107.3626],[24.81395,-107.36315],[24.81396,-107.36508],[24.81396,-107.36508],[24.81397,-107.36568],[24.81399,-107.36579],[24.81391,-107.36655],[24.81224,-107.36567],[24.81224,-107.36566],[24.81162,-107.36539],[24.81173,-107.36255],[24.81173,-107.36254],[24.81185,-107.36024],[24.81125,-107.35945],[24.8115,-107.35915],[24.81127,-107.35887],[24.81142,-107.3584],[24.81142,-107.35838],[24.81151,-107.35816],[24.81151,-107.35816],[24.81165,-107.35785],[24.81213,-107.3581],[24.81213,-107.3581],[24.81188,-107.35845],[24.81186,-107.35848],[24.81134,-107.35947],[24.81149,-107.35977],[24.81182,-107.35993],[24.81196,-107.35982],[24.81161,-107.3595],[24.81198,-107.35972],[24.8122,-107.35957],[24.81205,-107.35922],[24.81184,-107.35914],[24.81177,-107.35908],[24.81168,-107.35909],[24.81233,-107.35931],[24.81236,-107.35924],[24.81215,-107.35896],[24.81241,-107.35832],[24.81323,-107.35877],[24.8125,-107.36003],[24.8125,-107.36003],[24.81218,-107.35984],[24.81202,-107.36002],[24.81409,-107.36105],[24.81596,-107.3615],[24.81598,-107.36034],[24.81607,-107.36063],[24.81607,-107.36068],[24.81608,-107.36343],[24.81609,-107.36343],[24.81658,-107.36332],[24.81659,-107.36304],[24.8166,-107.36299],[24.81663,-107.3623],[24.81665,-107.36224],[24.81672,-107.36175],[24.81628,-107.36149],[24.81631,-107.36132],[24.81635,-107.36121],[24.81642,-107.36107],[24.81643,-107.36107],[24.81645,-107.36084],[24.81626,-107.36143],[24.81649,-107.36159],[24.81686,-107.36124],[24.81663,-107.36157],[24.81687,-107.3618],[24.81722,-107.36169],[24.81711,-107.36178],[24.81711,-107.36178],[24.81702,-107.36208],[24.81732,-107.36207],[24.81736,-107.36206],[24.81745,-107.36209],[24.81714,-107.36222],[24.81724,-107.36249],[24.8177,-107.36242],[24.81747,-107.36251],[24.81747,-107.36251],[24.81696,-107.36193],[24.81548,-107.36138],[24.81527,-107.36191],[24.81527,-107.36191],[24.81528,-107.36259],[24.81529,-107.36259],[24.8151,-107.367],[24.81489,-107.36719],[24.81398,-107.36662],[24.81395,-107.36594],[24.81397,-107.36595],[24.81396,-107.36595],[24.81393,-107.36656],[24.81434,-107.3668],[24.81455,-107.36656],[24.81453,-107.36611],[24.81453,-107.36611],[24.81468,-107.36243],[24.81468,-107.36243],[24.81477,-107.36199],[24.81472,-107.36188],[24.81471,-107.3616],[24.81472,-107.36156],[24.81474,-107.36122],[24.81383,-107.36049],[24.81386,-107.36031],[24.81387,-107.36027],[24.81404,-107.35956],[24.81432,-107.35958],[24.8148,-107.36009],[24.81479,-107.3609],[24.81479,-107.3609],[24.81432,-107.36083],[24.81424,-107.36056],[24.81443,-107.35987],[24.8147,-107.35986],[24.8146,-107.3609],[24.81409,-107.36133],[24.8141,-107.36155],[24.81409,-107.36155],[24.81411,-107.3628],[24.81413,-107.3628],[24.81408,-107.36426],[24.81409,-107.36426],[24.81399,-107.36509],[24.814,-107.3651],[24.814,-107.36559],[24.81401,-107.3656],[24.814,-107.36616],[24.814,-107.36621],[24.81394,-107.36655],[24.81332,-107.36616],[24.81333,-107.3653],[24.81332,-107.36528],[24.81344,-107.36449],[24.81343,-107.36443],[24.8135,-107.36396],[24.81334,-107.36619],[24.81312,-107.36614],[24.81312,-107.36614],[24.81327,-107.36625],[24.81334,-107.36592],[24.81353,-107.36195],[24.81353,-107.36195],[24.81355,-107.36106],[24.81276,-107.36049],[24.81281,-107.36041],[24.81282,-107.3604],[24.81307,-107.35959],[24.81349,-107.35915],[24.81365,-107.35924],[24.81354,-107.3597],[24.81301,-107.35966],[24.81283,-107.36035],[24.813,-107.36056],[24.81286,-107.36425],[24.81286,-107.36425],[24.81276,-107.36507],[24.81277,-107.36509],[24.81281,-107.36535],[24.81281,-107.36535],[24.81279,-107.36567],[24.81246,-107.36589],[24.8122,-107.36571],[24.81219,-107.36541],[24.81225,-107.36499],[24.81225,-107.36499],[24.81231,-107.36244],[24.81231,-107.36244],[24.81234,-107.36176],[24.81235,-107.36175],[24.81237,-107.36069],[24.81237,-107.36069],[24.81243,-107.3605],[24.81243,-107.36046],[24.81239,-107.36025],[24.81141,-107.35973],[24.81125,-107.35998],[24.81099,-107.36543],[24.81032,-107.36548],[24.81032,-107.36515],[24.81032,-107.36514],[24.81031,-107.36444],[24.81031,-107.36444],[24.81038,-107.36225],[24.80826,-107.35813],[24.80873,-107.3591],[24.80886,-107.35883],[24.80886,-107.35883],[24.80889,-107.35823],[24.80889,-107.35823],[24.80889,-107.35823],[24.80884,-107.35933],[24.80987,-107.36105],[24.80989,-107.36105],[24.80994,-107.36103],[24.80931,-107.36006],[24.80933,-107.35955],[24.80933,-107.35955],[24.80933,-107.35901],[24.80934,-107.35901],[24.80939,-107.35781],[24.80939,-107.35774],[24.80939,-107.357],[24.80972,-107.35697],[24.81001,-107.35733],[24.80998,-107.35782],[24.80998,-107.35782],[24.80995,-107.35989],[24.81006,-107.35992],[24.81006,-107.35992],[24.8105,-107.35977],[24.81047,-107.35929],[24.81047,-107.35929],[24.81043,-107.35807],[24.81083,-107.35766],[24.81078,-107.35734],[24.8105,-107.35725],[24.81063,-107.35774],[24.81087,-107.35752],[24.81063,-107.35729],[24.81062,-107.35729],[24.81051,-107.35725],[24.81058,-107.35764],[24.81118,-107.35757],[24.81095,-107.35816],[24.81073,-107.35793],[24.81045,-107.35805],[24.81133,-107.35969],[24.81398,-107.36105],[24.81583,-107.3615],[24.81588,-107.3604],[24.81617,-107.3604],[24.81618,-107.3604],[24.81605,-107.36159],[24.81699,-107.36207],[24.81729,-107.3626],[24.81733,-107.36259],[24.81669,-107.36181],[24.81657,-107.36364],[24.81612,-107.36367],[24.81594,-107.36393],[24.81581,-107.36714],[24.81521,-107.36857],[24.81528,-107.36873],[24.81528,-107.36873],[24.81502,-107.37061],[24.81511,-107.36834],[24.81489,-107.36805],[24.81127,-107.36602],[24.80718,-107.36686],[24.80129,-107.36588],[24.79267,-107.36594],[24.79266,-107.36594],[24.78901,-107.36602],[24.789,-107.36602],[24.78435,-107.36607],[24.78199,-107.36775],[24.7814,-107.36893],[24.77552,-107.36648],[24.77495,-107.36751],[24.77403,-107.36729],[24.77402,-107.36728],[24.77402,-107.36732],[24.7757,-107.36804],[24.77577,-107.36818],[24.77577,-107.36818],[24.7757,-107.3683],[24.77595,-107.3676],[24.77558,-107.36719],[24.77534,-107.36783],[24.77489,-107.36771],[24.7747,-107.3681],[24.77472,-107.36923],[24.77309,-107.3693],[24.77304,-107.37234],[24.77304,-107.37235],[24.77301,-107.37356],[24.773,-107.37339],[24.77299,-107.37344],[24.77405,-107.37357],[24.7741,-107.37336],[24.7741,-107.37334],[24.77415,-107.37202],[24.77347,-107.37203],[24.77347,-107.3726],[24.77324,-107.37262],[24.76992,-107.37212],[24.76851,-107.37792],[24.76851,-107.37794],[24.7684,-107.37832],[24.7684,-107.37833],[24.76838,-107.37855],[24.76783,-107.3785],[24.76824,-107.37638],[24.76527,-107.37591],[24.76515,-107.37556],[24.76555,-107.37383],[24.76529,-107.37371],[24.76468,-107.37361],[24.7641,-107.37572],[24.75842,-107.37489],[24.7583,-107.37468],[24.75836,-107.37455],[24.75852,-107.37387],[24.75883,-107.3738],[24.75895,-107.37408],[24.75877,-107.37488],[24.76643,-107.37604],[24.76699,-107.37438],[24.76753,-107.37178],[24.76282,-107.37093],[24.76397,-107.36847],[24.76212,-107.36788],[24.76236,-107.36669],[24.76052,-107.36627],[24.76006,-107.36779],[24.7606,-107.36805],[24.7606,-107.36826],[24.7606,-107.36826],[24.75998,-107.37034],[24.77263,-107.3725],[24.77163,-107.37672],[24.77169,-107.37675],[24.77249,-107.37321],[24.7725,-107.3732],[24.77259,-107.37257],[24.77103,-107.37226],[24.7711,-107.36472],[24.7711,-107.36472],[24.77123,-107.36442],[24.77954,-107.368],[24.77961,-107.36801],[24.79635,-107.37552],[24.79978,-107.37775],[24.80503,-107.38299],[24.80524,-107.38281],[24.80552,-107.37928],[24.80846,-107.37904],[24.81,-107.37916],[24.81228,-107.37831],[24.81527,-107.37818],[24.81763,-107.37883],[24.8186,-107.37971],[24.82085,-107.3828],[24.82167,-107.3833],[24.83002,-107.38442],[24.832,-107.39141],[24.83229,-107.39153],[24.83234,-107.38979],[24.83252,-107.38984],[24.83232,-107.38989],[24.83244,-107.39009],[24.83249,-107.38985],[24.83258,-107.38986],[24.83252,-107.38968],[24.83254,-107.38995],[24.83247,-107.38987],[24.83247,-107.38993],[24.8323,-107.38991],[24.83227,-107.38989],[24.83241,-107.38981],[24.83227,-107.38972],[24.83232,-107.38975],[24.83232,-107.38975],[24.83243,-107.39282],[24.83408,-107.39861],[24.83386,-107.40043],[24.83178,-107.40542],[24.83077,-107.40564],[24.82921,-107.40505],[24.82792,-107.4049],[24.82472,-107.40572],[24.82467,-107.40611],[24.82529,-107.40747],[24.82335,-107.40845],[24.82312,-107.40851],[24.82284,-107.40838],[24.82273,-107.4084]],"i":"2026-12-07 · 43 paradas · 55,7 km grabados · 06:51 a 18:28"}]</script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
 <script>
-(function(){
+(function bootLoader(){
+function startApp(){
 var $=function(i){return document.getElementById(i)};
 var KEY="ruta-clientes-v1";
 var clients=[],pos=null,route=[],watchId=null,street=null,tmr=0,failKey="",failAt=0,fitKey="",lm=null,layer=null,KK="ruta-kml-v1",SK="ruta-sel-v1",PK="ruta-prog-v1",KMLS=[],sel="",act=null,manual=[],prog={},SEED=[],scaleM=400,follow=true,PRE={},PRC={},calc="";
-function load(){try{var r=localStorage.getItem(KEY);if(r){var d=JSON.parse(r);if(Array.isArray(d))clients=d}}catch(e){}}
-function save(){try{if(act){prog[act.id]=clients.filter(function(c){return c.done}).map(function(c){return c.id});localStorage.setItem(PK,JSON.stringify(prog))}else localStorage.setItem(KEY,JSON.stringify(clients))}catch(e){}}
+var CLOUD={url:"",key:"",session:null,ready:false,auto:false,busy:false};
+var CLOUD_CFG_KEY="ruta-cloud-config-v1",CLOUD_SESSION_KEY="ruta-cloud-session-v1",CLOUD_AUTO_KEY="ruta-cloud-auto-v1";
+var cloudTimer=null,pauseCloud=false,storageAvailable=true,mapTilesFailed=!navigator.onLine,tileFallbackUsed=false,tileErrorCount=0,osmErrorCount=0;
+function load(){try{var r=localStorage.getItem(KEY);if(r){var d=JSON.parse(r);if(Array.isArray(d))clients=d}storageAvailable=true}catch(e){storageAvailable=false}updateStorageStatus()}
+function save(){try{if(act){prog[act.id]=clients.filter(function(c){return c.done}).map(function(c){return c.id});if(!sv(PK,prog))throw new Error("No se pudo guardar el progreso")}
+else if(!sv(KEY,clients))throw new Error("No se pudo guardar la lista");storageAvailable=true}
+catch(e){storageAvailable=false}updateStorageStatus();scheduleCloudPush()}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function hav(a,b){var R=6371,r=Math.PI/180,dl=(b.lat-a.lat)*r,dg=(b.lng-a.lng)*r;
 var x=Math.sin(dl/2)*Math.sin(dl/2)+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dg/2)*Math.sin(dg/2);
@@ -186,7 +257,7 @@ function gUrl(){
   if(!o||!s.length)return"";
   var f=function(p){return p.lat+","+p.lng};
   return"https://www.google.com/maps/dir/?api=1&origin="+f(o)+"&destination="+f(s[s.length-1])+(s.length>1?"&waypoints="+s.slice(0,-1).map(f).join("%7C"):"")+"&travelmode=driving"}
-try{SEED=JSON.parse($("kmlseed").textContent)}catch(e){}
+SEED=[];
 function ld(k,d){try{var r=localStorage.getItem(k);return r?JSON.parse(r):d}catch(e){return d}}
 function sv(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}
 function hs(t){var h=0,i;for(i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;return Math.abs(h).toString(36)}
@@ -220,7 +291,7 @@ function parseKml(txt,fn){
     for(D=3;D<40;D+=D<6?1:4){st=cluster(w,80,D);if(st.length<=55)break}
     st=st.map(function(q,j){return[+q.p.lat.toFixed(6),+q.p.lng.toFixed(6),shortAddr(q.a)||"Parada "+(j+1),lc(q.as),Math.round((q.dp-q.ar)/6e4)]})
   }else{
-    st=pl.filter(function(q){return!/ (start|end)$/.test(q.n)}).slice(0,55).map(function(q,j){return[q.lat,q.lng,q.n||shortAddr(q.a)||"Parada "+(j+1),"",0]});
+    st=pl.filter(function(q){return!/(start|end)$/i.test(q.n)}).slice(0,55).map(function(q,j){return[q.lat,q.lng,q.n||shortAddr(q.a)||"Parada "+(j+1),"",0]});
     if(!st.length&&track.length)st=[[track[0][0],track[0][1],"Inicio","",0],[track[track.length-1][0],track[track.length-1][1],"Fin","",0]]}
   var dn=tx(x,"name")||fn.replace(/\.kml$/i,""),
       d=(/\d{4}-\d\d-\d\d/.exec(tr.length?tr[0].bs:"")||/\d{4}-\d\d-\d\d/.exec(dn)||[""])[0],
@@ -249,7 +320,7 @@ $("kmlBtn").onclick=function(){$("kmlFile").click()};
 $("rutaSel").onchange=function(){pick(this.value)};
 $("kmlFile").onchange=function(ev){
   var inp=ev.target,fs=[].slice.call(inp.files),ok=0,bad=[],last="";
-  Promise.all(fs.map(function(f){return f.text().then(function(t){
+  Promise.all(fs.map(function(f){return readTextFile(f).then(function(t){
     var r=parseKml(t,f.name);
     KMLS=KMLS.filter(function(k){return k.id!==r.id}).concat([r]);last=r.id;ok++
   }).catch(function(er){bad.push(f.name+": "+er.message)})})).then(function(){
@@ -275,12 +346,35 @@ function pdata(r){
   if(!(c=PRC[k])){cd=[0];ct=[0];for(i=0;i<d.d.length;i++){cd.push(cd[i]+d.d[i]);ct.push(ct[i]+d.t[i])}
     c=PRC[k]={p:dec(d.g),c:d.c,cd:cd,ct:ct}}
   return c}
+
+function fetchTimed(url,opts,ms){
+  opts=opts||{};var controller=window.AbortController?new AbortController():null,timer=null;
+  if(controller)opts.signal=controller.signal;
+  return new Promise(function(resolve,reject){
+    timer=setTimeout(function(){if(controller)controller.abort();reject(new Error("Tiempo de espera agotado"))},ms||15000);
+    fetch(url,opts).then(function(r){clearTimeout(timer);if(!r.ok)throw new Error("HTTP "+r.status);resolve(r)}).catch(function(e){clearTimeout(timer);reject(e)});
+  });
+}
+function fetchJsonTimed(url,ms){return fetchTimed(url,{},ms).then(function(r){return r.json()})}
+function readTextFile(file){
+  if(file&&typeof file.text==="function")return file.text();
+  return new Promise(function(resolve,reject){var rd=new FileReader();rd.onload=function(){resolve(String(rd.result||""))};rd.onerror=function(){reject(new Error("No se pudo leer el archivo"))};rd.readAsText(file)});
+}
+function updateStorageStatus(){var e=$("storageTxt");if(!e)return;e.textContent=storageAvailable?"Almacenamiento local: disponible":"Almacenamiento local: error / sin espacio";}
+function updateNetworkStatus(){var d=$("netDot"),t=$("netTxt");if(!d||!t)return;d.className="dot "+(navigator.onLine?"on":"err");t.textContent=navigator.onLine?"Conexión detectada":"Sin conexión detectada";}
+function updateMapLibStatus(){var e=$("mapLibTxt");if(e)e.textContent=(window.L&&window.__leafletCssOk&&!mapTilesFailed)?"Mapa: Leaflet disponible":(mapTilesFailed?"Mapa: esquema local de respaldo":"Mapa: esquema de respaldo");}
+function scheduleCloudPush(){
+  if(pauseCloud||!CLOUD.auto||!CLOUD.ready||!CLOUD.session)return;
+  if(cloudTimer)clearTimeout(cloudTimer);
+  cloudTimer=setTimeout(function(){cloudPush(true)},2200);
+}
+
 function precalc(r){
   var n=r.stops.length;
   if(n<2||n>100)return Promise.resolve(false);
   msg("mapMsg","Calculando la ruta por calles (solo la primera vez)…");
-  return fetch("https://router.project-osrm.org/route/v1/driving/"+r.stops.map(function(q){return q[1].toFixed(6)+","+q[0].toFixed(6)}).join(";")+"?overview=full&geometries=polyline")
-  .then(function(x){return x.json()}).then(function(j){
+  return fetchJsonTimed("https://router.project-osrm.org/route/v1/driving/"+r.stops.map(function(q){return q[1].toFixed(6)+","+q[0].toFixed(6)}).join(";")+"?overview=full&geometries=polyline",18000)
+  .then(function(j){
     var o=j.routes&&j.routes[0];if(!o||o.legs.length!==n-1)throw new Error("sin ruta");
     var p=dec(o.geometry),c=[0],tg=0,cum=0,ix=0;
     o.legs.forEach(function(l,i){tg+=l.distance;
@@ -328,7 +422,7 @@ function ensureStreet(){
     tmr=0;
     var p=(pos?[pos]:[]).concat(route),k2=keyNow(),at=pos?{lat:pos.lat,lng:pos.lng}:null;
     var u="https://router.project-osrm.org/route/v1/driving/"+p.map(function(q){return q.lng.toFixed(6)+","+q.lat.toFixed(6)}).join(";")+"?overview=full&geometries=geojson";
-    fetch(u).then(function(r){return r.json()}).then(function(j){
+    fetchJsonTimed(u,18000).then(function(j){
       var r=j.routes&&j.routes[0];if(!r)throw new Error("sin ruta");
       street={key:k2,at:at,geo:r.geometry.coordinates.map(function(c){return[c[1],c[0]]}),legs:r.legs.map(function(l){return l.distance/1000}),dist:r.distance/1000,dur:r.duration/60};
       var g=street.geo,t=r.legs[0].distance,c=0,j;
@@ -341,32 +435,51 @@ function ensureStreet(){
     }).then(function(){if(k2===keyNow())render()})
   },700)}
 function drawStreets(){
-  var el=$("lmap"),first=el.hidden;
+  var el=$("lmap"),first=el.hidden,calles,sat,osm;
   if(first){el.hidden=false;$("mbar").hidden=false;$("map").style.display="none"}
   if(!lm){
-    lm=L.map(el,{zoomSnap:.25}).setView([0,0],2);lm.on("dragstart",function(){follow=false});L.control.scale({imperial:false}).addTo(lm);
-    var es="https://server.arcgisonline.com/ArcGIS/rest/services/",
-      calles=L.tileLayer(es+"World_Street_Map/MapServer/tile/{z}/{y}/{x}",{maxNativeZoom:18,maxZoom:19,attribution:"Mapa &copy; Esri"}),
-      sat=L.tileLayer(es+"World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxNativeZoom:18,maxZoom:19,attribution:"Imágenes &copy; Esri"}),
-      osm=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19});
+    lm=L.map(el,{zoomSnap:.25,preferCanvas:true,tap:true}).setView([0,0],2);
+    lm.on("dragstart",function(){follow=false});
+    L.control.scale({imperial:false}).addTo(lm);
+    var es="https://server.arcgisonline.com/ArcGIS/rest/services/";
+    calles=L.tileLayer(es+"World_Street_Map/MapServer/tile/{z}/{y}/{x}",{maxNativeZoom:18,maxZoom:19,attribution:"Mapa &copy; Esri"});
+    sat=L.tileLayer(es+"World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxNativeZoom:18,maxZoom:19,attribution:"Imágenes &copy; Esri"});
+    osm=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'});
+    function toOsm(){
+      if(!lm||tileFallbackUsed)return;tileFallbackUsed=true;
+      try{if(lm.hasLayer(calles))lm.removeLayer(calles);if(lm.hasLayer(sat))lm.removeLayer(sat);osm.addTo(lm);msg("mapMsg","El mapa de Esri no respondió. Se cambió automáticamente a OpenStreetMap.",true)}catch(e){mapTilesFailed=true}
+    }
+    function toSchematic(){
+      if(mapTilesFailed)return;mapTilesFailed=true;
+      try{if(lm)lm.remove()}catch(e){}lm=null;layer=null;
+      $("lmap").hidden=true;$("mbar").hidden=true;$("map").style.display="";
+      msg("mapMsg","Los servicios de mapas no respondieron. Se muestra el esquema de ruta; la lista y la navegación siguen disponibles.",true);
+      drawMap();
+    }
+    calles.on("tileerror",function(){tileErrorCount++;if(tileErrorCount>=4)toOsm()});
+    sat.on("tileerror",function(){tileErrorCount++;if(tileErrorCount>=4)toOsm()});
+    osm.on("tileerror",function(){osmErrorCount++;if(osmErrorCount>=4)toSchematic()});
     calles.addTo(lm);
-    L.control.layers({"Calles (Esri)":calles,"Satélite (Esri)":sat,"OpenStreetMap (solo si la página está en un sitio web)":osm},null,{collapsed:true}).addTo(lm);
-    lm.attributionControl.addAttribution('Datos &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · rutas <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a>');
-    layer=L.layerGroup().addTo(lm)}
-  else if(first)lm.invalidateSize();
+    L.control.layers({"Calles (Esri)":calles,"Satélite (Esri)":sat,"OpenStreetMap":osm},null,{collapsed:true}).addTo(lm);
+    lm.attributionControl.addAttribution('Rutas <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a>');
+    layer=L.layerGroup().addTo(lm);
+  }else if(first)lm.invalidateSize();
+  if(!lm)return;
   layer.clearLayers();
-  var st=okStreet(),pts=(pos?[pos]:[]).concat(route).slice(0,2),
-      line=st&&st.g0?st.g0:pts.map(function(p){return[p.lat,p.lng]});
-  
-  L.polyline(line,{color:"#0f2b3d",weight:9,opacity:.4}).addTo(layer);
-  L.polyline(line,{color:"#f2b705",weight:5,dashArray:st?null:"8 8"}).addTo(layer);
+  var st=okStreet(),pts=(pos?[pos]:[]).concat(route).slice(0,2),line=st&&st.g0?st.g0:pts.map(function(p){return[p.lat,p.lng]});
+  if(line.length){
+    L.polyline(line,{color:"#0f2b3d",weight:9,opacity:.4}).addTo(layer);
+    L.polyline(line,{color:"#f2b705",weight:5,dashArray:st?null:"8 8"}).addTo(layer);
+  }
   route.slice(0,(st&&st.m)||(pos?1:2)).forEach(function(c,i){L.marker([c.lat,c.lng],{title:c.n,icon:L.divIcon({className:"",html:'<div class="pin">'+(i+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]})}).bindPopup(esc(c.n)).addTo(layer)});
   if(pos)L.circleMarker([pos.lat,pos.lng],{radius:8,color:"#fff",weight:3,fillColor:"#4aa3ff",fillOpacity:1}).addTo(layer);
   if(st&&st.o)L.circleMarker([st.o.lat,st.o.lng],{radius:6,color:"#fff",weight:2,fillColor:"#0f2b3d",fillOpacity:1}).addTo(layer);
   var fk=keyNow()+(st&&!(pos&&scaleM)?"s":"");
-  if(fitKey!==fk){fitKey=fk;fitView(line)}else if(pos&&follow&&scaleM)lm.panTo([pos.lat,pos.lng],{animate:false})}
+  if(fitKey!==fk){fitKey=fk;fitView(line)}else if(pos&&follow&&scaleM)lm.panTo([pos.lat,pos.lng],{animate:false});
+}
 function drawMap(){
-  if(window.L&&(route.length||pos)){ensureStreet();drawStreets();return}
+  updateMapLibStatus();
+  if(window.L&&window.__leafletCssOk&&!mapTilesFailed&&(route.length||pos)){ensureStreet();drawStreets();return}
   $("lmap").hidden=true;$("mbar").hidden=true;$("map").style.display="";
   var W=360,H=240,pad=26,pts=route.slice();
   var all=pos?pts.concat([pos]):pts;
@@ -393,20 +506,22 @@ function addClient(n,la,lo){
   clients.push({id:"c"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),n:n,lat:la,lng:lo,done:false});return true}
 function refresh(re){if(re)recalc();save();render()}
 function startGps(){
-  if(!navigator.geolocation){msg("gpsMsg","Este navegador no ofrece GPS.",true);return}
+  if(!window.isSecureContext){msg("gpsMsg","El GPS requiere una conexión segura HTTPS. Abre la URL https:// de GitHub Pages.",true);return}
+  if(!navigator.geolocation){msg("gpsMsg","Este navegador no ofrece geolocalización. Prueba con Chrome o Safari actualizado.",true);return}
   if(watchId!==null)return;
-  $("gpsTxt").textContent="Buscando señal…";msg("gpsMsg","");
+  $("gpsTxt").textContent="Buscando señal…";msg("gpsMsg","Asegúrate de permitir la ubicación para este sitio y activar la ubicación del teléfono.");
   watchId=navigator.geolocation.watchPosition(function(p){
     var first=!pos;pos={lat:p.coords.latitude,lng:p.coords.longitude};
     $("dot").className="dot on";$("gpsTxt").textContent="GPS activo";
     $("gpsMeta").textContent=pos.lat.toFixed(5)+", "+pos.lng.toFixed(5)+" · precisión "+Math.round(p.coords.accuracy)+" m";
-    $("gpsBtn").textContent="Actualizar ahora";
+    $("gpsBtn").textContent="Recalcular ruta";msg("gpsMsg","Ubicación recibida correctamente.");
     if(first)refresh(true);else drawMap()},
   function(e){
     $("dot").className="dot err";$("gpsTxt").textContent="Sin señal de GPS";
-    watchId!==null&&navigator.geolocation.clearWatch(watchId);watchId=null;
-    msg("gpsMsg",e.code===1?"Permiso denegado. Actívalo en los ajustes del sitio. Si ves esta página dentro del chat, ábrela en su propia pestaña.":"No se pudo obtener la ubicación. Sal a un lugar abierto e inténtalo otra vez.",true)},
-  {enableHighAccuracy:true,maximumAge:5000,timeout:20000})}
+    if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;
+    var t=e.code===1?"Permiso de ubicación denegado. En los ajustes del navegador, permite la ubicación para este sitio.":e.code===2?"Ubicación no disponible. Revisa GPS, modo ahorro de batería y señal del dispositivo.":e.code===3?"La ubicación tardó demasiado. Intenta de nuevo al aire libre.":"No se pudo obtener la ubicación. Revisa los permisos y vuelve a intentar.";
+    msg("gpsMsg",t,true)},
+  {enableHighAccuracy:true,maximumAge:10000,timeout:30000})}
 $("gpsBtn").onclick=function(){if(watchId!==null){recalc();render()}else startGps()};
 $("here").onclick=function(){
   if(pos){$("lat").value=pos.lat.toFixed(6);$("lng").value=pos.lng.toFixed(6);msg("addMsg","Coordenadas tomadas de tu GPS.")}
@@ -415,10 +530,22 @@ $("add").onclick=function(){
   var n=$("nom").value.trim();
   if(addClient(n,$("lat").value.replace(",","."),$("lng").value.replace(",","."))){$("nom").value="";$("lat").value="";$("lng").value="";msg("addMsg","Cliente agregado.");refresh(true)}
   else msg("addMsg","Escribe un nombre y coordenadas válidas (latitud entre -90 y 90, longitud entre -180 y 180).",true)};
+function splitCsvLine(line){
+  var out=[],cur="",quoted=false;
+  for(var i=0;i<line.length;i++){
+    var ch=line.charAt(i);
+    if(ch==='"'&&quoted&&line.charAt(i+1)==='"'){cur+='"';i++}
+    else if(ch==='"')quoted=!quoted;
+    else if((ch===','||ch===';'||ch==='\t')&&!quoted){out.push(cur.trim());cur=""}
+    else cur+=ch;
+  }
+  out.push(cur.trim());return out;
+}
+
 $("imp").onclick=function(){
   var ok=0,bad=0;
   $("csv").value.split(/\n/).forEach(function(l){l=l.trim();if(!l)return;
-    var p=l.split(/[;\t,]/).map(function(x){return x.trim()});
+    var p=splitCsvLine(l);
     if(p.length<3){bad++;return}
     var lo=p.pop(),la=p.pop();addClient(p.join(", "),la,lo)?ok++:bad++});
   if(ok){$("csv").value="";refresh(true)}
@@ -437,7 +564,132 @@ $("list").onclick=function(e){
 $("list").onchange=function(e){
   var d=e.target.getAttribute("data-d");
   if(d){clients.forEach(function(c){if(c.id===d)c.done=e.target.checked});refresh(true)}};
-load();initKml();recalc();render();
+
+function collectState(){
+  return {format:"ruta-clientes-backup",version:2,createdAt:new Date().toISOString(),clients:act?manual:clients,kmls:KMLS.filter(function(r){return!r.b}),selectedRoute:sel,progress:prog,precalc:PRE,scaleM:scaleM};
+}
+function safeDataId(value,prefix){var id=String(value||"").replace(/[^a-zA-Z0-9_-]/g,"").slice(0,80);return id||prefix+Math.random().toString(36).slice(2,10)}
+function applyState(d){
+  if(!d||!Array.isArray(d.clients))throw new Error("El archivo no contiene una lista válida de clientes.");
+  var safeClients=d.clients.filter(function(c){return c&&typeof c.n==="string"&&isFinite(+c.lat)&&isFinite(+c.lng)&&Math.abs(+c.lat)<=90&&Math.abs(+c.lng)<=180;}).map(function(c){return{id:safeDataId(c.id,"c"),n:c.n.slice(0,180),lat:+c.lat,lng:+c.lng,done:!!c.done};});
+  pauseCloud=true;
+  clients=safeClients;manual=safeClients.slice();act=null;sel="";
+  KMLS=Array.isArray(d.kmls)?d.kmls.filter(function(r){return r&&Array.isArray(r.stops)}).slice(0,150).map(function(r){
+    var stops=r.stops.filter(function(q){return Array.isArray(q)&&isFinite(+q[0])&&isFinite(+q[1])&&Math.abs(+q[0])<=90&&Math.abs(+q[1])<=180}).slice(0,100).map(function(q){return[+q[0],+q[1],String(q[2]||"Parada").slice(0,180),String(q[3]||"").slice(0,24),Math.max(0,Math.min(1440,+q[4]||0))]});
+    var track=Array.isArray(r.track)?r.track.filter(function(q){return Array.isArray(q)&&isFinite(+q[0])&&isFinite(+q[1])&&Math.abs(+q[0])<=90&&Math.abs(+q[1])<=180}).slice(0,50000).map(function(q){return[+q[0],+q[1]]}):[];
+    return{id:safeDataId(r.id,"r"),name:String(r.name||"Ruta importada").slice(0,180),d:String(r.d||"sin fecha").slice(0,32),km:isFinite(+r.km)?+r.km:0,stops:stops,track:track,i:String(r.i||"").slice(0,240)};
+  }).filter(function(r){return r.stops.length>0}):[];
+  var cleanProg={};if(d.progress&&typeof d.progress==="object"){Object.keys(d.progress).slice(0,200).forEach(function(k){if(Array.isArray(d.progress[k]))cleanProg[safeDataId(k,"r")]=d.progress[k].map(String).slice(0,500)})}prog=cleanProg;
+  PRE=d.precalc&&typeof d.precalc==="object"?d.precalc:{};
+  scaleM=[0,200,400,800,1500].indexOf(+d.scaleM)>-1?+d.scaleM:400;
+  sv(KEY,clients);sv(PK,prog);sv(KK,KMLS);sv(SK,"");sv("ruta-pre-v1",PRE);sv("ruta-esc-v1",scaleM);
+  var wanted=safeDataId(d.selectedRoute||"","");
+  if(wanted&&KMLS.some(function(r){return r.id===wanted}))pick(wanted,true);
+  else{document.body.classList.remove("kml");fillSel()}
+  refresh(true);pauseCloud=false;updateStorageStatus();
+}
+function exportBackup(){
+  try{
+    var data=JSON.stringify(collectState(),null,2),blob=new Blob([data],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+    a.href=url;a.download="respaldo-ruta-clientes-"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},1500);
+    msg("backupMsg","Respaldo descargado. Guárdalo en un lugar seguro.");
+  }catch(e){msg("backupMsg","No se pudo generar el respaldo en este navegador.",true)}
+}
+$("backupExport").onclick=exportBackup;
+$("backupImport").onclick=function(){$("backupFile").click()};
+$("backupFile").onchange=function(ev){var f=ev.target.files&&ev.target.files[0];if(!f)return;readTextFile(f).then(function(t){var d=JSON.parse(t);if(!confirm("Restaurar el respaldo reemplazará los datos guardados en este navegador. ¿Continuar?"))return;applyState(d);msg("backupMsg","Respaldo restaurado correctamente.");}).catch(function(e){msg("backupMsg","No se pudo restaurar: "+(e.message||"archivo inválido"),true)}).then(function(){ev.target.value=""})};
+function setCloudMsg(t,bad){var e=$("cloudMsg");if(e){e.textContent=t;e.className="msg"+(bad?" bad":"")}}
+function cloudConfigReady(){return /^https:\/\//i.test(CLOUD.url)&&CLOUD.key.length>15}
+function cloudStoreSession(s){
+  if(!s||!s.access_token||!s.user){CLOUD.session=null;return}
+  s.expires_at=s.expires_at||Math.floor(Date.now()/1000)+(s.expires_in||3600);CLOUD.session=s;
+  try{sessionStorage.setItem(CLOUD_SESSION_KEY,JSON.stringify(s))}catch(e){}
+  updateCloudUi();
+}
+function cloudHeaders(auth){var h={"apikey":CLOUD.key,"Content-Type":"application/json"};if(auth&&CLOUD.session&&CLOUD.session.access_token)h.Authorization="Bearer "+CLOUD.session.access_token;return h}
+function cloudRequest(path,opts,useAuth){
+  opts=opts||{};opts.headers=Object.assign(cloudHeaders(useAuth!==false),opts.headers||{});
+  var url=CLOUD.url.replace(/\/+$/,'')+path;
+  return fetchTimed(url,opts,20000).then(function(r){return r.text().then(function(t){var d=null;try{d=t?JSON.parse(t):null}catch(e){d=t}if(!r.ok){var m=d&&(d.msg||d.message||d.error_description||d.error);throw new Error(m||("HTTP "+r.status))}return d})});
+}
+function ensureCloudSession(){
+  if(!CLOUD.session)return Promise.reject(new Error("Inicia sesión primero."));
+  if((CLOUD.session.expires_at||0)>Math.floor(Date.now()/1000)+90)return Promise.resolve(true);
+  if(!CLOUD.session.refresh_token)return Promise.reject(new Error("La sesión expiró. Inicia sesión otra vez."));
+  return cloudRequest("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:CLOUD.session.refresh_token})},false).then(function(d){cloudStoreSession(d);return true});
+}
+function updateCloudUi(){
+  var active=!!(CLOUD.session&&CLOUD.session.user);
+  $("sbSignOut").hidden=!active;$("sbSignIn").disabled=active;$("sbSignUp").disabled=active;
+  $("cloudPull").disabled=!active;$("cloudPush").disabled=!active;
+  updateMapLibStatus();
+}
+function initCloud(){
+  var c=ld(CLOUD_CFG_KEY,{});CLOUD.url=(c.url||"").trim().replace(/\/+$/,'');CLOUD.key=(c.key||"").trim();
+  $("sbUrl").value=CLOUD.url;$("sbKey").value=CLOUD.key;CLOUD.auto=!!ld(CLOUD_AUTO_KEY,false);$("autoSync").checked=CLOUD.auto;
+  try{var ss=sessionStorage.getItem(CLOUD_SESSION_KEY);if(ss)CLOUD.session=JSON.parse(ss)}catch(e){CLOUD.session=null}
+  updateCloudUi();
+  if(CLOUD.session&&CLOUD.session.user)setCloudMsg("Sesión iniciada: "+(CLOUD.session.user.email||"cuenta conectada")+". Descarga una copia de nube o guarda la copia de este dispositivo.");
+}
+$("sbSaveConfig").onclick=function(){
+  var u=$("sbUrl").value.trim().replace(/\/+$/,''),k=$("sbKey").value.trim();
+  if(!/^https:\/\/[a-z0-9.-]+\.supabase\.co$/i.test(u)||k.length<16){setCloudMsg("Revisa la URL del proyecto y su clave pública. No uses service_role.",true);return}
+  CLOUD.url=u;CLOUD.key=k;sv(CLOUD_CFG_KEY,{url:u,key:k});setCloudMsg("Configuración guardada en este navegador. Ya puedes iniciar sesión.");
+};
+function cloudAuth(action){
+  if(!cloudConfigReady())return Promise.reject(new Error("Guarda primero la URL y la clave pública de Supabase."));
+  var email=$("sbEmail").value.trim(),password=$("sbPass").value;
+  if(!email||!password)return Promise.reject(new Error("Escribe correo y contraseña."));
+  var path=action==="signup"?"/auth/v1/signup":"/auth/v1/token?grant_type=password";
+  return cloudRequest(path,{method:"POST",body:JSON.stringify({email:email,password:password})},false);
+}
+$("sbSignIn").onclick=function(){if(CLOUD.busy)return;CLOUD.busy=true;setCloudMsg("Iniciando sesión…");cloudAuth("signin").then(function(d){if(d&&d.access_token){cloudStoreSession(d);$("sbPass").value="";CLOUD.ready=false;setCloudMsg("Sesión iniciada. Descarga los datos de la nube o guarda los datos de este dispositivo.")}else throw new Error("La respuesta no contiene una sesión. Revisa la confirmación de correo en Supabase.")}).catch(function(e){setCloudMsg("No se pudo iniciar sesión: "+e.message,true)}).then(function(){CLOUD.busy=false})};
+$("sbSignUp").onclick=function(){if(CLOUD.busy)return;CLOUD.busy=true;setCloudMsg("Creando cuenta…");cloudAuth("signup").then(function(d){if(d&&d.access_token){cloudStoreSession(d);$("sbPass").value="";setCloudMsg("Cuenta creada e iniciada. Descarga o guarda tus datos.")}else setCloudMsg("Cuenta creada. Revisa tu correo para confirmar la cuenta y después inicia sesión.")}).catch(function(e){setCloudMsg("No se pudo crear la cuenta: "+e.message,true)}).then(function(){CLOUD.busy=false})};
+$("sbSignOut").onclick=function(){var p=CLOUD.session&&CLOUD.session.access_token?cloudRequest("/auth/v1/logout",{method:"POST"}).catch(function(){}):Promise.resolve();p.then(function(){CLOUD.session=null;CLOUD.ready=false;$("sbPass").value="";try{sessionStorage.removeItem(CLOUD_SESSION_KEY)}catch(e){}updateCloudUi();setCloudMsg("Sesión cerrada. Los datos locales permanecen en este navegador.")})};
+$("autoSync").onchange=function(){CLOUD.auto=this.checked;sv(CLOUD_AUTO_KEY,CLOUD.auto);if(CLOUD.auto&&!CLOUD.ready)setCloudMsg("La sincronización automática quedará activa después de descargar o guardar una copia en la nube.")};
+function cloudPayload(){return collectState()}
+function cloudPush(silent){
+  if(!CLOUD.session||CLOUD.busy)return Promise.resolve(false);
+  CLOUD.busy=true;if(!silent)setCloudMsg("Guardando respaldo en la nube…");
+  return ensureCloudSession().then(function(){var row={user_id:CLOUD.session.user.id,payload:cloudPayload(),updated_at:new Date().toISOString()};return cloudRequest("/rest/v1/ruta_app_data?on_conflict=user_id",{method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(row)})}).then(function(){CLOUD.ready=true;setCloudMsg("Respaldo guardado en la nube correctamente.");return true}).catch(function(e){setCloudMsg("No se pudo guardar en la nube: "+e.message,true);return false}).then(function(ok){CLOUD.busy=false;updateCloudUi();return ok});
+}
+$("cloudPush").onclick=function(){cloudPush(false)};
+$("cloudPull").onclick=function(){
+  if(!CLOUD.session||CLOUD.busy)return;CLOUD.busy=true;setCloudMsg("Buscando respaldo en la nube…");
+  ensureCloudSession().then(function(){return cloudRequest("/rest/v1/ruta_app_data?select=payload&user_id=eq."+encodeURIComponent(CLOUD.session.user.id)+"&limit=1",{method:"GET"})}).then(function(rows){
+    if(!Array.isArray(rows)||!rows.length){CLOUD.ready=true;setCloudMsg("Esta cuenta aún no tiene respaldo en la nube. Pulsa Guardar en nube para subir los datos de este dispositivo.");return}
+    if(!confirm("Se encontró un respaldo en la nube. Al cargarlo se reemplazarán los datos locales de este navegador. ¿Continuar?")){CLOUD.ready=false;setCloudMsg("No se modificaron los datos locales. Puedes elegir Guardar en nube si deseas reemplazar la copia remota.");return}
+    applyState(rows[0].payload);CLOUD.ready=true;setCloudMsg("Datos descargados y aplicados correctamente.");
+  }).catch(function(e){setCloudMsg("No se pudo descargar de la nube: "+e.message,true)}).then(function(){CLOUD.busy=false;updateCloudUi()});
+};
+window.addEventListener("online",function(){mapTilesFailed=false;tileFallbackUsed=false;tileErrorCount=0;osmErrorCount=0;updateNetworkStatus();if(lm){try{lm.remove()}catch(e){}lm=null;layer=null}street=null;fitKey="";render();msg("mapMsg","Conexión detectada. Se reintentará cargar el mapa.")});
+window.addEventListener("offline",function(){mapTilesFailed=true;updateNetworkStatus();msg("mapMsg","Sin conexión. Se mantiene el esquema local de la ruta; la navegación y los datos guardados siguen disponibles.",true);render()});
+window.addEventListener("beforeunload",function(){if(watchId!==null&&navigator.geolocation)navigator.geolocation.clearWatch(watchId)});
+
+load();initKml();initCloud();updateNetworkStatus();updateStorageStatus();recalc();render();
+}
+
+function loadLeafletCss(urls,i){
+  if(i>=urls.length){window.__leafletCssOk=false;loadLeafletJs(0);return}
+  var link=document.createElement("link");link.rel="stylesheet";link.href=urls[i];
+  link.onload=function(){window.__leafletCssOk=true;loadLeafletJs(0)};
+  link.onerror=function(){if(link.parentNode)link.parentNode.removeChild(link);loadLeafletCss(urls,i+1)};
+  document.head.appendChild(link);
+}
+function loadLeafletJs(i){
+  var urls=[
+    {u:"./leaflet.js"},
+    {u:"https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",s:"sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="},
+    {u:"https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js",s:"sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="},
+    {u:"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",s:"sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="}
+  ];
+  if(i>=urls.length){window.__leafletAvailable=false;startApp();return}
+  var s=document.createElement("script");s.src=urls[i].u;if(urls[i].s){s.integrity=urls[i].s;s.crossOrigin="anonymous";}
+  s.onload=function(){window.__leafletAvailable=!!window.L;startApp()};
+  s.onerror=function(){if(s.parentNode)s.parentNode.removeChild(s);loadLeafletJs(i+1)};
+  document.head.appendChild(s);
+}
+loadLeafletCss(["./leaflet.css","https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css","https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css","https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"],0);
 })();
 </script>
 </body>
