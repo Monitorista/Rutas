@@ -158,7 +158,7 @@ body.fs{overflow:hidden}
 (function(){
 var $=function(i){return document.getElementById(i)};
 var KEY="ruta-clientes-v1";
-var clients=[],pos=null,route=[],watchId=null,street=null,tmr=0,failKey="",failAt=0,fitKey="",lm=null,layer=null,KK="ruta-kml-v1",SK="ruta-sel-v1",PK="ruta-prog-v2",KMLS=[],sel="",act=null,manual=[],prog={},SEED=[],scaleM=400,follow=true,PRE={},PRC={},calc="",NOM={},dayOf="",undo=[],alerted={},curL0=0,curT0=0,wl=null,CK="ruta-cat-v1",lnk=(new URLSearchParams(location.search)).get("ruta")||"";
+var clients=[],pos=null,route=[],watchId=null,street=null,tmr=0,failKey="",failAt=0,fitKey="",lm=null,layer=null,KK="ruta-kml-v1",SK="ruta-sel-v1",PK="ruta-prog-v2",KMLS=[],sel="",act=null,manual=[],prog={},SEED=[],scaleM=400,follow=true,PRE={},PRC={},calc="",NOM={},dayOf="",undo=[],alerted={},curL0=0,curT0=0,wl=null,live=null,wantLive=false,CK="ruta-cat-v1",lnk=(new URLSearchParams(location.search)).get("ruta")||"";
 function load(){try{var r=localStorage.getItem(KEY);if(r){var d=JSON.parse(r);if(Array.isArray(d))clients=d}}catch(e){}}
 function save(){try{if(act){var o={};clients.forEach(function(c){if(c.done)o[c.id]={s:c.vs,t:c.vt,m:c.vm}});prog[pk(act)]=o;localStorage.setItem(PK,JSON.stringify(prog))}else localStorage.setItem(KEY,JSON.stringify(clients))}catch(e){}}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
@@ -199,7 +199,7 @@ function render(){
   var h="",cum=0;
   if(!seq.length)h='<li class="empty">Aún no hay clientes. Agrega uno o importa una lista.</li>';
   route.forEach(function(c,i){cum+=legs[i];
-    h+='<li class="stop"><span class="n">'+(i+1)+'</span><div><div class="nm">'+esc(c.n)+'</div>'+(c.a?'<div class="meta">'+esc(c.a)+'</div>':'')+'<div class="meta">'+(c.t?"Hora "+c.t+(c.m>0?" · "+c.m+" min en el sitio":"")+" · ":"")+(i===0&&!legs[0]?'Punto de partida':fmt(legs[i])+' desde el punto anterior')+' · acumulado '+fmt(cum)+'</div></div>'
+    h+='<li class="stop"><span class="n">'+(i+1)+'</span><div><div class="nm">'+esc(c.n)+'</div>'+(c.a?'<div class="meta">'+esc(c.a)+'</div>':'')+'<div class="meta">'+(c.t?"Hora "+c.t+(c.m>0?" · "+c.m+" min en el sitio":"")+" · ":"")+(i===0&&!legs[0]?'Punto de partida':fmt(legs[i])+(i===0&&st&&st.lv?' desde tu posición':' desde el punto anterior'))+' · acumulado '+fmt(cum)+'</div></div>'
     +'<div class="acts"><a class="go" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination='+c.lat+','+c.lng+'&travelmode=driving">Navegar</a>'
     +'<input class="chk" type="checkbox" data-d="'+c.id+'" aria-label="Marcar visitado"><button class="alt sm" data-x="'+c.id+'" aria-label="Eliminar">Quitar</button></div></li>'});
   done.forEach(function(c){
@@ -264,7 +264,7 @@ function pick(id,boot){
   if(r){if(!act)manual=clients;act=r;sel=r.id;
     clients=mkClients(r)}
   else if(act){act=null;sel="";clients=manual}
-  undo=[];sv(SK,sel);document.body.classList.toggle("kml",!!act);fillSel();msg("mapMsg","");if(r&&!pdata(r)){calc=r.id;precalc(r).then(function(){calc="";if(act===r){fillSel();refresh(true)}})}
+  undo=[];live=null;sv(SK,sel);document.body.classList.toggle("kml",!!act);fillSel();msg("mapMsg","");if(r&&!pdata(r)){calc=r.id;precalc(r).then(function(){calc="";if(act===r){fillSel();refresh(true)}})}
   if(!boot)refresh(true)}
 function initKml(){
   KMLS=uniq(SEED.map(function(r){r.b=1;return r}).concat(ld(CK,[]).map(function(r){r.b=1;return r}),ld(KK,[])));NOM=ld("ruta-nom-v1",{});dayOf=dayStr(0);KMLS.forEach(fixIds);
@@ -320,7 +320,9 @@ function calcPre(d){
   for(i=0;i<ix.length;i++){a=i?ix[i-1]:k-1;b=ix[i];
     if(a<0||b<=a)l.push(0);else{l.push(d.cd[b]-d.cd[a]);dur+=d.ct[b]-d.ct[a]}}
   l.forEach(function(x){dist+=x});
-  return{l:l,dist:dist,dur:dur,t0:k>0?d.ct[k]-d.ct[k-1]:0,g0:d.p.slice(d.c[g-1],d.c[g]+1),m:k>0?1:2,o:q?{lat:q[0],lng:q[1]}:null}}
+  var res={l:l,dist:dist,dur:dur,t0:k>0?d.ct[k]-d.ct[k-1]:0,g0:d.p.slice(d.c[g-1],d.c[g]+1),m:k>0?1:2,o:q?{lat:q[0],lng:q[1]}:null};
+  if(live&&route[0]&&live.id===route[0].id){res.dist+=live.dist-res.l[0];res.dur+=live.dur-res.t0;res.l[0]=live.dist;res.t0=live.dur;res.g0=live.p;res.m=1;res.o=null;res.lv=1}
+  return res}
 function fitView(line){
   if(pos&&scaleM){var dl=scaleM/111320,dg=dl/Math.cos(pos.lat*Math.PI/180);
     follow=true;lm.fitBounds([[pos.lat-dl,pos.lng-dg],[pos.lat+dl,pos.lng+dg]],{animate:false})}
@@ -355,7 +357,7 @@ function mkClients(r){var pg=prog[pk(r)]||{},nm=NOM[r.id]||{};
   return r.stops.map(function(q,i){var p=pg[q[5]],cn=nm[q[5]]||q[6]||"";
     return{id:q[5],ix:i,n:cn||q[2],a:cn?q[2]:"",cn:cn,lat:q[0],lng:q[1],t:q[3],m:q[4],done:!!p,vs:p&&p.s,vt:p&&p.t,vm:p&&p.m}})}
 function mark(c,s,m){
-  undo.push({id:c.id,n:c.n,p:{done:c.done,vs:c.vs,vt:c.vt,vm:c.vm}});if(undo.length>20)undo.shift();
+  live=null;undo.push({id:c.id,n:c.n,p:{done:c.done,vs:c.vs,vt:c.vt,vm:c.vm}});if(undo.length>20)undo.shift();
   c.done=!!s;c.vs=s||undefined;c.vt=s?hm():undefined;c.vm=m||undefined;refresh(true)}
 function card(){
   var c=route[0],u=undo[undo.length-1],eta="–",f,m,d,near;
@@ -376,7 +378,7 @@ function card(){
 $("nxOk").onclick=function(){if(route[0])mark(route[0],"ok")};
 $("nxNo").onclick=function(){$("nxMot").hidden=!$("nxMot").hidden};
 $("nxMot").onclick=function(e){var m=e.target.getAttribute&&e.target.getAttribute("data-m");if(m&&route[0]){$("nxMot").hidden=true;mark(route[0],"no",m)}};
-$("nxUndo").onclick=function(){var u=undo.pop(),c=u&&clients.filter(function(x){return x.id===u.id})[0];
+$("nxUndo").onclick=function(){live=null;var u=undo.pop(),c=u&&clients.filter(function(x){return x.id===u.id})[0];
   if(c){c.done=u.p.done;c.vs=u.p.vs;c.vt=u.p.vt;c.vm=u.p.vm;delete alerted[c.id]}refresh(true)};
 $("nxEdit").onclick=function(){var c=route[0];if(!c||!act)return;
   var v=prompt("Nombre del cliente (vacío para quitarlo)",c.cn||"");if(v===null)return;v=v.trim();
@@ -426,6 +428,17 @@ function initExtras(){
   document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible"){awake();chkDay()}});
   document.addEventListener("click",awake);setInterval(chkDay,60000);
   if("serviceWorker" in navigator&&location.protocol.indexOf("http")===0)navigator.serviceWorker.register("sw.js").catch(function(){})}
+function liveLeg(){
+  var c=route[0],id,o;
+  if(!c)return;
+  if(!pos){wantLive=true;msg("mapMsg","Activa el GPS: calcularé el tramo en cuanto tenga tu ubicación.");if(watchId===null)startGps();return}
+  id=c.id;o={lat:pos.lat,lng:pos.lng};msg("mapMsg","Calculando desde tu posición…");
+  fetch("https://router.project-osrm.org/route/v1/driving/"+o.lng.toFixed(6)+","+o.lat.toFixed(6)+";"+c.lng.toFixed(6)+","+c.lat.toFixed(6)+"?overview=full&geometries=polyline")
+  .then(function(x){return x.json()}).then(function(j){
+    var r=j.routes&&j.routes[0];if(!r)throw new Error("sin ruta");
+    live={id:id,p:dec(r.geometry),dist:r.distance/1000,dur:r.duration/60};
+    msg("mapMsg","");follow=true;fitKey="";refresh(true)
+  }).catch(function(){msg("mapMsg","No se pudo calcular desde tu posición (sin conexión o servicio ocupado). Se mantiene el tramo guardado.",true)})}
 function keyNow(){return route.map(function(c){return c.id}).join()+(pos?"|p":"|n")}
 function okStreet(){
   var d=act&&route.length&&pdata(act);
@@ -514,7 +527,7 @@ function startGps(){
     $("dot").className="dot on";$("gpsTxt").textContent="GPS activo";
     $("gpsMeta").textContent=pos.lat.toFixed(5)+", "+pos.lng.toFixed(5)+" · precisión "+Math.round(p.coords.accuracy)+" m";
     $("gpsBtn").textContent="Actualizar ahora";
-    if(first)refresh(true);else{drawMap();card()}},
+    if(first){refresh(true);if(wantLive){wantLive=false;liveLeg()}}else{drawMap();card()}},
   function(e){
     $("dot").className="dot err";$("gpsTxt").textContent="Sin señal de GPS";
     watchId!==null&&navigator.geolocation.clearWatch(watchId);watchId=null;
@@ -540,7 +553,7 @@ $("demo").onclick=function(){
   if(!pos){startGps();msg("addMsg","Necesito tu ubicación para crear el ejemplo. Activa el GPS y vuelve a intentar.",true);return}
   for(var i=1;i<=6;i++)addClient("Cliente de ejemplo "+i,pos.lat+(Math.random()-.5)*.04,pos.lng+(Math.random()-.5)*.04);
   msg("addMsg","Se agregaron 6 clientes de ejemplo.");refresh(true)};
-$("recalc").onclick=function(){refresh(true)};
+$("recalc").onclick=function(){if(act&&pdata(act))liveLeg();else{if(act){street=null;failKey=""}refresh(true)}};
 $("clear").onclick=function(){if(act){clients.forEach(function(c){c.done=false;delete c.vs;delete c.vt;delete c.vm});refresh(true);return}
   if($("clear").dataset.sure){clients=[];route=[];delete $("clear").dataset.sure;$("clear").textContent="Borrar todo";refresh(true)}
   else{$("clear").dataset.sure="1";$("clear").textContent="Toca otra vez para confirmar";setTimeout(function(){delete $("clear").dataset.sure;$("clear").textContent="Borrar todo"},4000)}};
