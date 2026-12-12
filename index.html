@@ -76,6 +76,14 @@ body.fs{overflow:hidden}
 .nxbtns button,.nxbtns a.go{min-height:52px;font-size:1rem;flex:1 1 30%;justify-content:center}
 #nxUndo{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #sharePan{margin-top:10px}
+.daybar{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--amb);border-radius:10px;padding:10px 14px;margin-top:14px}
+.dd{color:var(--mut);font-size:.9rem}.dd::first-letter{text-transform:uppercase}
+.dl{font-size:1.55rem;font-weight:800;line-height:1.2}
+.days{display:flex;gap:4px;margin:8px 0 2px}
+.days button{flex:1;min-height:44px;padding:4px 0;font-size:.82rem;background:transparent;color:var(--ink);border:1px solid var(--line)}
+.days button.has{border-color:var(--ok);font-weight:700}
+.days button.sel{background:var(--btn);color:var(--btnt);border-color:var(--btn)}
+.days button.today{box-shadow:inset 0 -3px 0 var(--amb)}
 .leaflet-container{font:inherit}
 .pin{width:28px;height:28px;border-radius:50%;background:#f2b705;color:#10202b;font:700 13px/24px system-ui,sans-serif;text-align:center;border:2px solid #10202b;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 </style>
@@ -84,6 +92,8 @@ body.fs{overflow:hidden}
 <main>
 <h1>Ruta de clientes</h1>
 <p class="sub">Ordena tus visitas desde donde estás ahora.</p>
+
+<div class="daybar"><div class="dd" id="dayDate"></div><div class="dl" id="dayLegend"></div><div class="meta" id="dayNote"></div></div>
 
 <section id="secNext" hidden>
   <div class="lbl" id="nxLbl"></div>
@@ -111,6 +121,8 @@ body.fs{overflow:hidden}
   <h2>Rutas guardadas (KML)</h2>
   <label for="rutaSel">Elige la ruta que vas a recorrer</label>
   <input id="rutaQ" placeholder="Buscar ruta (ej. H18)" autocomplete="off" aria-label="Buscar ruta" style="margin-bottom:8px"><select id="rutaSel"></select>
+  <div class="days" id="days" role="group" aria-label="Día de la semana"></div>
+  <label for="upDia" style="margin-top:10px">Subir KML depurado para el día</label><select id="upDia"><option value="auto">Detectar (nombre o fecha del archivo; si no, el día elegido)</option><option value="1">Lunes</option><option value="2">Martes</option><option value="3">Miércoles</option><option value="4">Jueves</option><option value="5">Viernes</option><option value="6">Sábado</option><option value="0">Domingo</option><option value="-1">Todos los días</option></select>
   <div class="row"><button id="kmlBtn" class="alt">Subir archivo KML</button><button id="kmlDel" class="alt" style="display:none">Quitar esta ruta</button><button id="shBtn" class="alt" style="display:none">Enlace y QR</button><button id="catBtn" class="alt">Exportar catálogo</button><input id="kmlFile" type="file" accept=".kml,application/vnd.google-earth.kml+xml,text/xml" multiple hidden></div>
   <div id="sharePan" hidden><label for="shUrl">Enlace de esta ruta</label><input id="shUrl" readonly><div class="row"><button id="shCopy" class="alt sm">Copiar enlace</button></div><div id="shQr" style="background:#fff;color:#10202b;padding:8px;border-radius:8px;display:inline-block;margin-top:8px"></div></div>
   <p class="msg" id="kmlMsg"></p>
@@ -138,7 +150,7 @@ body.fs{overflow:hidden}
 </section>
 
 <section>
-  <h2>Ruta sugerida</h2>
+  <h2 id="rutaH">Ruta sugerida</h2>
   <div class="map" id="mapBox"><div class="mbar" id="mbar" hidden><label for="esc">Radio</label><select id="esc"><option value="200">200 m</option><option value="400">400 m</option><option value="800">800 m</option><option value="1500">1,5 km</option><option value="0">Todo el tramo</option></select><button id="cen" class="alt sm">Centrar</button><button id="fs" class="alt sm">Pantalla completa</button></div><div id="lmap" hidden></div><svg id="map" viewBox="0 0 360 240" role="img" aria-label="Mapa esquemático de la ruta"></svg><div class="mfoot"><div id="mapNext" class="nm"></div><button id="mapDone" class="sm">✓ Marcar visitada</button></div></div>
   <p class="msg" id="mapMsg"></p>
   <div class="stats">
@@ -158,7 +170,7 @@ body.fs{overflow:hidden}
 (function(){
 var $=function(i){return document.getElementById(i)};
 var KEY="ruta-clientes-v1";
-var clients=[],pos=null,route=[],watchId=null,street=null,tmr=0,failKey="",failAt=0,fitKey="",lm=null,layer=null,KK="ruta-kml-v1",SK="ruta-sel-v1",PK="ruta-prog-v2",KMLS=[],sel="",act=null,manual=[],prog={},SEED=[],scaleM=400,follow=true,PRE={},PRC={},calc="",NOM={},dayOf="",undo=[],alerted={},curL0=0,curT0=0,wl=null,live=null,wantLive=false,CK="ruta-cat-v1",lnk=(new URLSearchParams(location.search)).get("ruta")||"";
+var clients=[],pos=null,route=[],watchId=null,street=null,tmr=0,failKey="",failAt=0,fitKey="",lm=null,layer=null,KK="ruta-kml-v1",SK="ruta-sel-v1",PK="ruta-prog-v2",KMLS=[],sel="",act=null,manual=[],prog={},SEED=[],scaleM=400,follow=true,PRE={},PRC={},calc="",NOM={},dayOf="",undo=[],alerted={},curL0=0,curT0=0,wl=null,live=null,wantLive=false,grpSel="",dsel=new Date().getDay(),dMan=false,DN=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"],DS=["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"],MES=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"],CK="ruta-cat-v1",lnk=(new URLSearchParams(location.search)).get("ruta")||"";
 function load(){try{var r=localStorage.getItem(KEY);if(r){var d=JSON.parse(r);if(Array.isArray(d))clients=d}}catch(e){}}
 function save(){try{if(act){var o={};clients.forEach(function(c){if(c.done)o[c.id]={s:c.vs,t:c.vt,m:c.vm}});prog[pk(act)]=o;localStorage.setItem(PK,JSON.stringify(prog))}else localStorage.setItem(KEY,JSON.stringify(clients))}catch(e){}}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
@@ -225,6 +237,7 @@ function cluster(w,R,D){var c=[];
   w.forEach(function(x){var q=c[c.length-1];
     if(q&&hav(q.p,x.p)*1000<=R){q.dp=x.dp;if(!q.a)q.a=x.a}else c.push({p:x.p,ar:x.ar,as:x.as,dp:x.dp,a:x.a})});
   return c.filter(function(q,i){return i===0||i===c.length-1||(q.dp-q.ar)/6e4>=D})}
+function dv(e,k){var d=e.getElementsByTagName("Data"),i,v;for(i=0;i<d.length;i++)if(d[i].getAttribute("name")===k){v=d[i].getElementsByTagName("value")[0];return v?v.textContent.trim():""}return""}
 function parseKml(txt,fn){
   var x=new DOMParser().parseFromString(txt,"application/xml");
   if(x.getElementsByTagName("parsererror").length)throw new Error("no es un KML válido");
@@ -233,7 +246,7 @@ function parseKml(txt,fn){
       pm=x.getElementsByTagName("Placemark"),tr=[],pt={},pl=[],st=[],track=[],km=0,i,e,n,c,D;
   for(i=0;i<pm.length;i++){e=pm[i];n=tx(e,"name");
     if(e.getElementsByTagName("LineString").length){c=cs(e);if(c.length)tr.push({n:n,pts:c,bs:tx(e,"begin"),es:tx(e,"end")})}
-    else if(e.getElementsByTagName("Point").length){c=cs(e)[0];if(c){c.n=n;c.a=tx(e,"address");pt[n]=c;pl.push(c)}}}
+    else if(e.getElementsByTagName("Point").length){c=cs(e)[0];if(c){c.n=n;c.a=tx(e,"address");c.h=dv(e,"hora");c.mm=+dv(e,"min")||0;c.i=dv(e,"id");pt[n]=c;pl.push(c)}}}
   if(!tr.length&&!pl.length)throw new Error("no tiene recorridos ni puntos");
   tr.forEach(function(t){t.t0=Date.parse(t.bs);t.t1=Date.parse(t.es);
     var a=pt[t.n+" start"],b=pt[t.n+" end"];t.a0=a?a.a:"";t.a1=b?b.a:"";
@@ -246,47 +259,51 @@ function parseKml(txt,fn){
     for(D=3;D<40;D+=D<6?1:4){st=cluster(w,80,D);if(st.length<=55)break}
     st=st.map(function(q,j){return[+q.p.lat.toFixed(6),+q.p.lng.toFixed(6),shortAddr(q.a)||"Parada "+(j+1),lc(q.as),Math.round((q.dp-q.ar)/6e4)]})
   }else{
-    st=pl.filter(function(q){return!/ (start|end)$/.test(q.n)}).slice(0,55).map(function(q,j){return[q.lat,q.lng,q.n||shortAddr(q.a)||"Parada "+(j+1),"",0]});
+    st=pl.filter(function(q){return!/ (start|end)$/.test(q.n)}).slice(0,55).map(function(q,j){var ad=shortAddr(q.a);return[q.lat,q.lng,ad||q.n||"Parada "+(j+1),q.h||"",q.mm||0,q.i||"",ad&&q.n?q.n:""]});
     if(!st.length&&track.length)st=[[track[0][0],track[0][1],"Inicio","",0],[track[track.length-1][0],track[track.length-1][1],"Fin","",0]]}
   var dn=tx(x,"name")||fn.replace(/\.kml$/i,""),
       d=(/\d{4}-\d\d-\d\d/.exec(tr.length?tr[0].bs:"")||/\d{4}-\d\d-\d\d/.exec(dn)||[""])[0],
       nm=dn.replace(/^track[-_ ]*/i,"").replace(/\s*\d{4}-\d\d-\d\d.*$/,"").trim()||dn,
       h0=tr.length?lc(tr[0].bs):"",h1=tr.length?lc(tr[tr.length-1].es):"";
   return{id:"r"+hs(nm+"|"+d),name:nm,d:d||"sin fecha",km:+km.toFixed(1),stops:st,track:track,
-    i:[d,st.length+" paradas",km.toFixed(1).replace(".",",")+" km grabados",h0&&h1?h0+" a "+h1:""].filter(Boolean).join(" · ")}}
+    i:[d,st.length+" paradas",(km>0?km.toFixed(1).replace(".",",")+" km grabados":""),h0&&h1?h0+" a "+h1:""].filter(Boolean).join(" · ")}}
 function fillSel(){
-  $("rutaSel").innerHTML='<option value="">Mis clientes (manual)</option>'+KMLS.filter(fq).map(function(r){return'<option value="'+esc(r.id)+'"'+(r.id===sel?" selected":"")+'>'+esc(r.name+" · "+r.d+" · "+r.stops.length+" paradas")+"</option>"}).join("");
-  $("kmlInfo").textContent=act?act.i+" · Jornada "+dayOf+". Línea amarilla: ruta por calles hacia la siguiente parada. "+(pdata(act)?"Lista para usar sin señal.":"Falta guardar los tramos: abre la ruta una vez con señal."):"Sube un KML para agregarlo a la lista. Al elegirlo se cargan sus paradas en el orden real del recorrido.";
-  $("kmlDel").style.display=act&&!act.b?"":"none";$("shBtn").style.display=act?"":"none";if(!act)$("sharePan").hidden=true;else if(!$("sharePan").hidden)showShare()}
+  $("rutaSel").innerHTML='<option value="">Mis clientes (manual)</option>'+grpList().map(function(g){return'<option value="'+esc(g.k)+'"'+(g.k===grpSel?" selected":"")+'>'+esc(g.n+" · "+g.c+" de 7 días")+"</option>"}).join("");
+  $("kmlInfo").textContent=act?act.i+" · Jornada "+dayOf+". Línea amarilla: ruta por calles hacia la siguiente parada. "+(pdata(act)?"Lista para usar sin señal.":"Falta guardar los tramos: abre la ruta una vez con señal."):(grpSel?"No hay KML cargado para el "+DN[dsel]+". Súbelo en «Subir KML depurado para el día».":"Sube un KML para agregarlo a la lista. Al elegirlo se cargan sus paradas en el orden real del recorrido.");
+  $("kmlDel").style.display=act&&!act.b?"":"none";$("shBtn").style.display=act?"":"none";if(!act)$("sharePan").hidden=true;else if(!$("sharePan").hidden)showShare();renderDays();dayUi()}
 function pick(id,boot){
   var r=KMLS.filter(function(x){return x.id===id})[0]||null;
   if(!boot)save();
   if(r){if(!act)manual=clients;act=r;sel=r.id;
     clients=mkClients(r)}
   else if(act){act=null;sel="";clients=manual}
-  undo=[];live=null;sv(SK,sel);document.body.classList.toggle("kml",!!act);fillSel();msg("mapMsg","");if(r&&!pdata(r)){calc=r.id;precalc(r).then(function(){calc="";if(act===r){fillSel();refresh(true)}})}
+  undo=[];live=null;sv(SK,grpSel);document.body.classList.toggle("kml",!!act);fillSel();msg("mapMsg","");if(r&&!pdata(r)){calc=r.id;precalc(r).then(function(){calc="";if(act===r){fillSel();refresh(true)}})}
   if(!boot)refresh(true)}
 function initKml(){
-  KMLS=uniq(SEED.map(function(r){r.b=1;return r}).concat(ld(CK,[]).map(function(r){r.b=1;return r}),ld(KK,[])));NOM=ld("ruta-nom-v1",{});dayOf=dayStr(0);KMLS.forEach(fixIds);
+  KMLS=uniq(SEED.map(function(r){r.b=1;return r}).concat(ld(CK,[]).map(function(r){r.b=1;return r}),ld(KK,[])).map(function(r){fixWd(r);return r}));NOM=ld("ruta-nom-v1",{});dayOf=dayStr(0);KMLS.forEach(fixIds);
   prog=ld(PK,{});pruneProg();PRE=ld("ruta-pre-v1",{});var sc=ld("ruta-esc-v1",400);scaleM=[0,200,400,800,1500].indexOf(sc)>-1?sc:400;$("esc").value=String(scaleM);fillSel();
-  var id=ld(SK,""),m=findRoute(lnk);if(m)id=m.id;else if(lnk)msg("kmlMsg","La ruta «"+lnk+"» todavía no está en este dispositivo. Se buscará en el catálogo si hay conexión.");if(id)pick(id,1);loadCat()}
+  var gk=findGroup(ld(SK,"")),m=lnk&&findGroup(lnk),dd=dayNum((new URLSearchParams(location.search)).get("dia")||"");
+  if(m)gk=m;else if(lnk)msg("kmlMsg","La ruta «"+lnk+"» todavía no está en este dispositivo. Se buscará en el catálogo si hay conexión.");
+  if(dd>=0){dsel=dd;dMan=dd!==new Date().getDay()}
+  if(gk)pickG(gk,dsel,1);else fillSel();
+  loadCat()}
 function saveRoutes(){return sv(KK,KMLS.filter(function(r){return!r.b}))}
 $("kmlBtn").onclick=function(){$("kmlFile").click()};
-$("rutaSel").onchange=function(){pick(this.value)};
+$("rutaSel").onchange=function(){var v=this.value;if(!v){grpSel="";pick("")}else{dMan=false;pickG(v,new Date().getDay())}};
 $("kmlFile").onchange=function(ev){
   var inp=ev.target,fs=[].slice.call(inp.files),ok=0,bad=[],last="";
   Promise.all(fs.map(function(f){return f.text().then(function(t){
-    var r=parseKml(t,f.name);fixIds(r);
-    KMLS=KMLS.filter(function(k){return k.id!==r.id}).concat([r]);last=r.id;ok++
+    var r=parseKml(t,f.name);tagDay(r,f.name);fixIds(r);
+    KMLS=KMLS.filter(function(k){return rk(k)!==rk(r)}).concat([r]);last=r;ok++
   }).catch(function(er){bad.push(f.name+": "+er.message)})})).then(function(){
     inp.value="";
     var saved=saveRoutes();
-    if(ok)pick(last);
-    msg("kmlMsg",(ok?ok+" ruta(s) cargada(s). ":"")+(bad.length?"Error en "+bad.join("; ")+". ":"")+(ok&&!saved?"No cupo en el almacenamiento del navegador: la ruta se verá solo hasta cerrar la página.":""),!ok||!saved)})};
+    if(ok){dMan=last.wd>=0&&last.wd!==new Date().getDay();pickG(nz(last.name),last.wd<0?dsel:last.wd)}
+    msg("kmlMsg",(ok?ok+" ruta(s) cargada(s) · última: "+last.name+" ("+(last.wd<0?"todos los días":DN[last.wd])+"). ":"")+(bad.length?"Error en "+bad.join("; ")+". ":"")+(ok&&!saved?"No cupo en el almacenamiento del navegador: la ruta se verá solo hasta cerrar la página.":""),!ok||!saved)})};
 $("kmlDel").onclick=function(){var b=this;
   if(!b.dataset.s){b.dataset.s=1;b.textContent="Toca otra vez para quitar";setTimeout(function(){delete b.dataset.s;b.textContent="Quitar esta ruta"},4000);return}
   delete b.dataset.s;b.textContent="Quitar esta ruta";
-  var id=sel;delete PRE[pkey(act)];sv("ruta-pre-v1",PRE);KMLS=KMLS.filter(function(r){return r.id!==id});Object.keys(prog).forEach(function(k){if(k.indexOf(id+"@")===0)delete prog[k]});sv(PK,prog);saveRoutes();pick("")};
+  var id=sel;delete PRE[pkey(act)];sv("ruta-pre-v1",PRE);KMLS=KMLS.filter(function(r){return r.id!==id});Object.keys(prog).forEach(function(k){if(k.indexOf(id+"@")===0)delete prog[k]});sv(PK,prog);saveRoutes();pickG(grpSel,dsel)};
 function hd(a,b){return hav({lat:a[0],lng:a[1]},{lat:b[0],lng:b[1]})*1000}
 function dec(t){var i=0,la=0,lo=0,o=[],b,sh,v;
   while(i<t.length){
@@ -345,13 +362,13 @@ function dayStr(o){var d=new Date();d.setDate(d.getDate()+(o||0));return d.getFu
 function hm(){var d=new Date();return("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2)}
 function pk(r){return r.id+"@"+dayOf}
 function pruneProg(){var c=dayStr(-3);Object.keys(prog).forEach(function(k){if(k.split("@")[1]<c)delete prog[k]})}
-function chkDay(){var t=dayStr(0);if(t!==dayOf){dayOf=t;pruneProg();if(act){pick(act.id,1);refresh(true)}}}
+function chkDay(){var t=dayStr(0);if(t!==dayOf){dayOf=t;pruneProg();dMan=false;dsel=new Date().getDay();if(grpSel){pickG(grpSel,dsel,1);refresh(true)}else dayUi()}}
 function nz(t){return String(t).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim()}
 function codeOf(r){return r.name.split(/\s+[-–]\s+/)[0]}
 function findRoute(q){q=nz(q);if(!q)return null;
   return KMLS.filter(function(r){return nz(r.id)===q||nz(codeOf(r))===q||nz(r.name)===q})[0]||KMLS.filter(function(r){return nz(r.name).indexOf(q)>-1})[0]||null}
 function fq(r){var q=nz($("rutaQ").value);return!q||r.id===sel||nz(r.name+" "+r.id).indexOf(q)>-1}
-function uniq(a){var m={},o=[];a.forEach(function(r){if(m[r.id]===undefined){m[r.id]=o.length;o.push(r)}else o[m[r.id]]=r});return o}
+function uniq(a){var m={},o=[];a.forEach(function(r){var k=rk(r);if(m[k]===undefined){m[k]=o.length;o.push(r)}else o[m[k]]=r});return o}
 function fixIds(r){var seen={};r.stops.forEach(function(q){var b="p"+hs(q[0].toFixed(5)+","+q[1].toFixed(5));seen[b]=(seen[b]||0)+1;if(!q[5])q[5]=b+(seen[b]>1?"-"+seen[b]:"")})}
 function mkClients(r){var pg=prog[pk(r)]||{},nm=NOM[r.id]||{};
   return r.stops.map(function(q,i){var p=pg[q[5]],cn=nm[q[5]]||q[6]||"";
@@ -384,8 +401,8 @@ $("nxEdit").onclick=function(){var c=route[0];if(!c||!act)return;
   var v=prompt("Nombre del cliente (vacío para quitarlo)",c.cn||"");if(v===null)return;v=v.trim();
   var m=NOM[act.id]=NOM[act.id]||{};if(v)m[c.id]=v;else delete m[c.id];sv("ruta-nom-v1",NOM);
   c.cn=v;c.n=v||act.stops[c.ix][2];c.a=v?act.stops[c.ix][2]:"";refresh(true)};
-function linkFor(r){var one=KMLS.filter(function(x){return nz(codeOf(x))===nz(codeOf(r))}).length===1;
-  return location.href.split("#")[0].split("?")[0]+"?ruta="+encodeURIComponent(one?codeOf(r):r.id)}
+function linkFor(r){var n={},one;KMLS.forEach(function(x){if(nz(codeOf(x))===nz(codeOf(r)))n[nz(x.name)]=1});one=Object.keys(n).length===1;
+  return location.href.split("#")[0].split("?")[0]+"?ruta="+encodeURIComponent(one?codeOf(r):r.name)}
 function showShare(){
   if(!act)return;var u=linkFor(act),el=$("shQr"),q,n,r,c,t;$("shUrl").value=u;el.innerHTML="";
   if(window.qrcode){q=qrcode(0,"M");q.addData(u);q.make();n=q.getModuleCount();
@@ -398,9 +415,9 @@ $("shCopy").onclick=function(){var v=$("shUrl").value;
   if(navigator.clipboard)navigator.clipboard.writeText(v).then(function(){msg("kmlMsg","Enlace copiado.")},function(){$("shUrl").select()});else $("shUrl").select()};
 $("rutaQ").oninput=function(){fillSel()};
 $("catBtn").onclick=exportCat;
-$("rutaQ").onkeydown=function(e){if(e.key==="Enter"){var q=nz(this.value),m=KMLS.filter(function(r){return nz(r.name+" "+r.id).indexOf(q)>-1})[0];if(m)pick(m.id)}};
+$("rutaQ").onkeydown=function(e){if(e.key==="Enter"){var q=nz(this.value),m=KMLS.filter(function(r){return nz(r.name+" "+r.id).indexOf(q)>-1})[0];if(m){dMan=false;pickG(nz(m.name),new Date().getDay())}}};
 function exportCat(){
-  var out=KMLS.map(function(r){var o={id:r.id,name:r.name,d:r.d,km:r.km,i:r.i,
+  var out=KMLS.map(function(r){var o={id:r.id,name:r.name,wd:r.wd,d:r.d,km:r.km,i:r.i,
       stops:r.stops.map(function(q){var n=(NOM[r.id]||{})[q[5]];return[q[0],q[1],q[2],q[3],q[4],q[5],n||q[6]||""]})},k=pkey(r);
     if(PRE[k])o.pre=PRE[k];return o}),a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:"application/json"}));a.download="rutas.json";
@@ -411,12 +428,12 @@ function loadCat(){
   fetch("rutas.json",{cache:"no-cache"}).then(function(x){if(!x.ok)throw 0;return x.json()}).then(function(a){
     if(!Array.isArray(a)||!a.length)return;
     var re=false,ids;
-    a.forEach(function(r){r.b=1;fixIds(r);if(r.pre){PRE[pkey(r)]=r.pre;delete r.pre}
-      ids=KMLS.map(function(x){return x.id});var i=ids.indexOf(r.id);
-      if(i<0)KMLS.push(r);else if(KMLS[i].b){if(act&&act.id===r.id&&pkey(act)!==pkey(r))re=true;KMLS[i]=r}});
+    a.forEach(function(r){r.b=1;fixWd(r);fixIds(r);if(r.pre){PRE[pkey(r)]=r.pre;delete r.pre}
+      ids=KMLS.map(rk);var i=ids.indexOf(rk(r));
+      if(i<0)KMLS.push(r);else if(KMLS[i].b){if(act&&rk(act)===rk(r)&&pkey(act)!==pkey(r))re=true;KMLS[i]=r}});
     sv("ruta-pre-v1",PRE);sv(CK,a);PRC={};
-    var m=!act&&lnk&&findRoute(lnk);
-    if(m){msg("kmlMsg","");pick(m.id)}else if(re)pick(sel,1);
+    var m=!act&&(grpSel||(lnk&&findGroup(lnk)));
+    if(m){msg("kmlMsg","");pickG(m,dsel)}else if(re)pickG(grpSel,dsel,1);
     fillSel();if(re)refresh(true)}).catch(function(){})}
 function netTxt(){var a=[];if(wl)a.push("Pantalla encendida");if(!navigator.onLine)a.push("Sin conexión: usando datos guardados");$("awakeTxt").textContent=a.join(" · ")}
 function awake(){
@@ -439,6 +456,43 @@ function liveLeg(){
     live={id:id,p:dec(r.geometry),dist:r.distance/1000,dur:r.duration/60};
     msg("mapMsg","");follow=true;fitKey="";refresh(true)
   }).catch(function(){msg("mapMsg","No se pudo calcular desde tu posición (sin conexión o servicio ocupado). Se mantiene el tramo guardado.",true)})}
+function rk(r){return nz(r.name)+"|"+r.wd}
+function wdDate(t){var d=/(\d{4})-(\d\d)-(\d\d)/.exec(t||"");return d?new Date(+d[1],+d[2]-1,+d[3]).getDay():-1}
+function fixWd(r){if(r.wd===undefined)r.wd=wdDate(r.d)}
+function dayNum(t){t=nz(t);var i;if(/^[0-6]$/.test(t))return+t;for(i=0;i<7;i++)if(nz(DN[i])===t)return i;return-1}
+function tagDay(r,fn){
+  var u=$("upDia").value,w,t=nz(r.name+" "+fn),f=[];
+  if(u!=="auto")w=+u;
+  else{DN.forEach(function(n,k){if(t.indexOf(nz(n))>-1)f.push(k)});
+    w=f.length===1?f[0]:(wdDate(r.d)>=0?wdDate(r.d):dsel)}
+  r.wd=w;
+  r.name=r.name.replace(/[\s_-]*\b(lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)s?\b/ig,"").replace(/[\s–-]+$/,"").trim()||r.name;
+  r.id="r"+hs(nz(r.name)+"|"+w)}
+function findGroup(q){q=nz(q);if(!q)return"";
+  var g=KMLS.filter(function(r){return nz(r.id)===q||nz(codeOf(r))===q||nz(r.name)===q})[0]||KMLS.filter(function(r){return nz(r.name).indexOf(q)>-1})[0];
+  return g?nz(g.name):""}
+function grpList(){var m={},o=[],q=nz($("rutaQ").value);
+  KMLS.forEach(function(r){var k=nz(r.name);if(!m[k]){m[k]={k:k,n:r.name,days:{}};o.push(m[k])}m[k].days[r.wd]=1});
+  o.forEach(function(g){g.c=g.days[-1]?7:Object.keys(g.days).length});
+  return o.filter(function(g){return!q||g.k===grpSel||(g.k+" "+nz(codeOf({name:g.n}))).indexOf(q)>-1})}
+function varFor(k,wd){
+  return KMLS.filter(function(r){return nz(r.name)===k&&r.wd===wd})[0]||KMLS.filter(function(r){return nz(r.name)===k&&r.wd===-1})[0]||null}
+function pickG(k,wd,boot){grpSel=k;dsel=wd;var r=varFor(k,wd);pick(r?r.id:"",boot)}
+function renderDays(){
+  var el=$("days"),h="",t=new Date().getDay();
+  if(!grpSel){el.innerHTML="";return}
+  [1,2,3,4,5,6,0].forEach(function(w){
+    var has=KMLS.some(function(r){return nz(r.name)===grpSel&&(r.wd===w||r.wd===-1)});
+    h+='<button type="button" class="'+(has?"has ":"")+(w===dsel?"sel ":"")+(w===t?"today":"")+'" data-wd="'+w+'" aria-pressed="'+(w===dsel)+'" title="'+DN[w]+(has?"":" (sin ruta cargada)")+'">'+DS[w]+"</button>"});
+  el.innerHTML=h}
+function dayUi(){
+  var d=new Date(),t=d.getDay();
+  $("dayDate").textContent=DN[t]+", "+d.getDate()+" de "+MES[d.getMonth()]+" de "+d.getFullYear();
+  $("dayLegend").textContent="Ruta de "+DN[dsel];
+  $("dayNote").textContent=dsel!==t?"Vista previa: hoy es "+DN[t]+".":(grpSel&&!act?"Aún no hay KML cargado para este día.":"");
+  $("rutaH").textContent=act?"Ruta de "+DN[dsel]+" · "+act.name:"Ruta de "+DN[dsel]}
+$("days").onclick=function(e){var w=e.target.getAttribute&&e.target.getAttribute("data-wd");
+  if(w===null||!grpSel)return;w=+w;dMan=w!==new Date().getDay();pickG(grpSel,w)};
 function keyNow(){return route.map(function(c){return c.id}).join()+(pos?"|p":"|n")}
 function okStreet(){
   var d=act&&route.length&&pdata(act);
