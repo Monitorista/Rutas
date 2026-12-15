@@ -86,6 +86,7 @@ body.fs{overflow:hidden}
 .days button.today{box-shadow:inset 0 -3px 0 var(--amb)}
 .leaflet-container{font:inherit}
 .pin{width:28px;height:28px;border-radius:50%;background:#f2b705;color:#10202b;font:700 13px/24px system-ui,sans-serif;text-align:center;border:2px solid #10202b;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.vehicle-arrow{width:0;height:0;border-left:12px solid transparent;border-right:12px solid transparent;border-bottom:30px solid #20a447;filter:drop-shadow(0 1px 2px rgba(0,0,0,.8));transform-origin:50% 50%;}
 </style>
 </head>
 <body>
@@ -170,7 +171,7 @@ body.fs{overflow:hidden}
 (function(){
 var $=function(i){return document.getElementById(i)};
 var KEY="ruta-clientes-v1";
-var clients=[],pos=null,route=[],watchId=null,street=null,tmr=0,failKey="",failAt=0,fitKey="",lm=null,layer=null,KK="ruta-kml-v1",SK="ruta-sel-v1",PK="ruta-prog-v2",KMLS=[],sel="",act=null,manual=[],prog={},SEED=[],scaleM=400,follow=true,PRE={},PRC={},calc="",NOM={},dayOf="",undo=[],alerted={},curL0=0,curT0=0,wl=null,live=null,wantLive=false,grpSel="",dsel=new Date().getDay(),dMan=false,DN=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"],DS=["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"],MES=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"],CK="ruta-cat-v1",lnk=(new URLSearchParams(location.search)).get("ruta")||"";
+var clients=[],pos=null,heading=0,prevGps=null,route=[],watchId=null,street=null,tmr=0,failKey="",failAt=0,fitKey="",lm=null,layer=null,KK="ruta-kml-v1",SK="ruta-sel-v1",PK="ruta-prog-v2",KMLS=[],sel="",act=null,manual=[],prog={},SEED=[],scaleM=400,follow=true,PRE={},PRC={},calc="",NOM={},dayOf="",undo=[],alerted={},curL0=0,curT0=0,wl=null,live=null,wantLive=false,grpSel="",dsel=new Date().getDay(),dMan=false,DN=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"],DS=["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"],MES=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"],CK="ruta-cat-v1",lnk=(new URLSearchParams(location.search)).get("ruta")||"";
 function load(){try{var r=localStorage.getItem(KEY);if(r){var d=JSON.parse(r);if(Array.isArray(d))clients=d}}catch(e){}}
 function save(){try{if(act){var o={};clients.forEach(function(c){if(c.done)o[c.id]={s:c.vs,t:c.vt,m:c.vm}});prog[pk(act)]=o;localStorage.setItem(PK,JSON.stringify(prog))}else localStorage.setItem(KEY,JSON.stringify(clients))}catch(e){}}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
@@ -354,7 +355,7 @@ $("fs").onclick=function(){fsOn(!$("mapBox").classList.contains("full"))};
 document.addEventListener("fullscreenchange",function(){if(!document.fullscreenElement&&$("mapBox").classList.contains("full"))fsOn(false)});
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&$("mapBox").classList.contains("full"))fsOn(false)});
 $("esc").onchange=function(){scaleM=+this.value;sv("ruta-esc-v1",scaleM);fitKey="";drawMap()};
-$("cen").onclick=function(){follow=true;fitKey="";if(!pos&&watchId===null)startGps();drawMap()};
+$("cen").onclick=function(){follow=true;fitKey="";if(!pos&&watchId===null)startGps();if(pos&&lm)lm.setView([pos.lat,pos.lng],Math.max(lm.getZoom(),16),{animate:false});drawMap()};
 $("mapDone").onclick=function(){var b=this,c=route[0];if(!c)return;
   if(!b.dataset.s){b.dataset.s=1;b.textContent="Toca otra vez para confirmar";setTimeout(function(){delete b.dataset.s;b.textContent="✓ Marcar visitada"},3000);return}
   delete b.dataset.s;b.textContent="✓ Marcar visitada";mark(c,"ok")};
@@ -541,7 +542,10 @@ function drawStreets(){
   L.polyline(line,{color:"#0f2b3d",weight:9,opacity:.4}).addTo(layer);
   L.polyline(line,{color:"#f2b705",weight:5,dashArray:st?null:"8 8"}).addTo(layer);
   route.slice(0,(st&&st.m)||(pos?1:2)).forEach(function(c,i){L.marker([c.lat,c.lng],{title:c.n,icon:L.divIcon({className:"",html:'<div class="pin">'+(i+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]})}).bindPopup(esc(c.n)).addTo(layer)});
-  if(pos)L.circleMarker([pos.lat,pos.lng],{radius:8,color:"#fff",weight:3,fillColor:"#4aa3ff",fillOpacity:1}).addTo(layer);
+  if(pos){
+    L.circleMarker([pos.lat,pos.lng],{radius:11,color:"#fff",weight:2,fillColor:"#20a447",fillOpacity:.22}).addTo(layer);
+    L.marker([pos.lat,pos.lng],{interactive:false,zIndexOffset:1000,icon:L.divIcon({className:"",html:'<div class="vehicle-arrow" style="transform:rotate('+heading+'deg)"></div>',iconSize:[28,34],iconAnchor:[14,17]})}).addTo(layer);
+  }
   if(st&&st.o)L.circleMarker([st.o.lat,st.o.lng],{radius:6,color:"#fff",weight:2,fillColor:"#0f2b3d",fillOpacity:1}).addTo(layer);
   var fk=keyNow()+(st&&!(pos&&scaleM)?"s":"");
   if(fitKey!==fk){fitKey=fk;fitView(line)}else if(pos&&follow&&scaleM)lm.panTo([pos.lat,pos.lng],{animate:false})}
@@ -577,7 +581,11 @@ function startGps(){
   if(watchId!==null)return;
   $("gpsTxt").textContent="Buscando señal…";awake();msg("gpsMsg","");
   watchId=navigator.geolocation.watchPosition(function(p){
-    var first=!pos;pos={lat:p.coords.latitude,lng:p.coords.longitude};
+    var first=!pos;
+    var nextPos={lat:p.coords.latitude,lng:p.coords.longitude};
+    if(p.coords.heading!==null&&p.coords.heading!==undefined&&isFinite(p.coords.heading))heading=p.coords.heading;
+    else if(prevGps&&hav(prevGps,nextPos)>.004){var a=prevGps.lat*Math.PI/180,b=nextPos.lat*Math.PI/180,dl=(nextPos.lng-prevGps.lng)*Math.PI/180;heading=(Math.atan2(Math.sin(dl)*Math.cos(b),Math.cos(a)*Math.sin(b)-Math.sin(a)*Math.cos(b)*Math.cos(dl))*180/Math.PI+360)%360;}
+    prevGps=nextPos;pos=nextPos;
     $("dot").className="dot on";$("gpsTxt").textContent="GPS activo";
     $("gpsMeta").textContent=pos.lat.toFixed(5)+", "+pos.lng.toFixed(5)+" · precisión "+Math.round(p.coords.accuracy)+" m";
     $("gpsBtn").textContent="Actualizar ahora";
