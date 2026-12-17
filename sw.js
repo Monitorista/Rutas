@@ -5,7 +5,7 @@ self.addEventListener("activate",function(e){e.waitUntil(self.clients.claim())})
 self.addEventListener("fetch",function(e){
   var r=e.request,u=new URL(r.url);
   if(r.method!=="GET"||u.host==="router.project-osrm.org")return;
-  var tile=/arcgisonline\.com$|tile\.openstreetmap\.org$/.test(u.host),same=u.origin===self.location.origin;
+  var tile=/arcgisonline\.com$|tile\.openstreetmap\.org$|openfreemap\.(org|com)$/.test(u.host),same=u.origin===self.location.origin;
   e.respondWith(caches.open(tile?T:C).then(function(c){
     var net=function(){return fetch(r).then(function(n){
       if(n&&(n.ok||n.type==="opaque")){c.put(r,n.clone());
