@@ -594,14 +594,14 @@ function navUi(){
   var gd=route.length?guide():null,tp=$("navTop"),bt=$("navBot"),n,a=0,txt,nm="",t,min,now=Date.now();
   if(!gd){tp.hidden=bt.hidden=true;return}
   tp.hidden=bt.hidden=false;n=gd.step;
-  if(pos&&gd.off>70){if(!offT)offT=now;if(now-offT>8000&&now-rrT>30000){rrT=now;liveLeg()}}else offT=0;
+  if(pos&&gd.off>70){if(!offT)offT=now}else offT=0;
   if(gd.rem<40)txt="Llegaste a "+route[0].n;
-  else if(offT&&now-offT>3000)txt="Fuera de ruta · recalculando…";
+  else if(offT&&now-offT>3000)txt="Fuera de ruta";
   else if(n){a=ICN[n[1]]||0;txt=instr(n);nm=n[4]}
   else txt="Sigue hacia "+route[0].n;
   $("navArr").style.transform="rotate("+a+"deg)";
   $("navDist").textContent=dm(n&&gd.rem>=40&&!offT?gd.dist:gd.rem);
-  $("navTxt").textContent=txt;$("navSt").textContent=nm?"por "+nm:route[0].n;
+  $("navTxt").textContent=txt;$("navSt").textContent=offT&&now-offT>3000?"Toca «Recalcular desde mi posición» si quieres una ruta nueva":(nm?"por "+nm:route[0].n);
   t=gd.st.t0>0&&gd.tot>0?gd.st.t0*gd.rem/gd.tot:gd.rem/8.3/60;min=Math.max(1,Math.round(t));
   $("navMin").textContent=min+" min";$("navRem").textContent=dm(gd.rem)+" · "+hmOf(now+min*6e4)}
 function gl(){try{var c=document.createElement("canvas");return!!(c.getContext("webgl2")||c.getContext("webgl"))}catch(e){return false}}
